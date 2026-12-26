@@ -36,13 +36,25 @@ Setup looks for what you already have, and you choose what to use. It can fetch 
 
 | What | Size | From |
 |---|---|---|
-| ComfyUI 0.50.0, portable, for NVIDIA | 2.0 GB | [Comfy-Org/ComfyUI](https://github.com/Comfy-Org/ComfyUI/releases) |
-| FLUX.2 klein base 4B (picture model) | 7.8 GB | [Comfy-Org/Flux-2-Klein-4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/tree/main/split_files) |
+| ComfyUI, portable, for NVIDIA | 2.0 GB | [Comfy-Org/ComfyUI](https://github.com/Comfy-Org/ComfyUI/releases) |
+| FLUX.2 klein base 4B (picture model), or the faster 4-step version | 7.8 GB | [Comfy-Org/Flux-2-Klein-4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/tree/main/split_files) |
 | Qwen3 4B (text model) | 8.0 GB, or 3.8 GB for small cards | same page |
 | FLUX.2 VAE (finishing model) | 0.3 GB | same page |
 | RealESRGAN x4plus (optional, sharper 4K) | 67 MB | [Comfy-Org/Real-ESRGAN](https://huggingface.co/Comfy-Org/Real-ESRGAN) |
 
-Every download is checked against its published checksum. If one is interrupted, it carries on from where it stopped.
+Setup looks up the latest version of each one. If it can't, it uses the versions Slippers was tested with, which are listed in `app/downloads.json`. Every download is checked against its published checksum. If one is interrupted, it carries on from where it stopped.
+
+### Use different models
+
+For each job, setup lists every file you have that fits, along with the ones it can download. Press **Use another file** to pick one from anywhere on your PC. These work: any FLUX.2 klein 4B picture model, any Qwen3 4B text model, any FLUX.2 VAE and any sharpening model that ComfyUI can open, all as `.safetensors`. If a model goes missing later, setup opens again so you can download it or pick another.
+
+### Updates
+
+When Slippers opens, it asks huggingface.co and github.com whether newer versions of your models or ComfyUI are out. Nothing about you or your pictures is sent, and you can turn this off in setup. If there are any, an **Updates** button appears. It opens setup, where you choose what to update.
+
+- An old model is removed only after the new one has downloaded and passed its check.
+- ComfyUI is updated in place, so your custom nodes and models stay. If the new version doesn't start, the old one is put back.
+- Slippers doesn't update itself. Download the latest copy from this page and run `app\build.cmd` again.
 
 ### Help with wording
 

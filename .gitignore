@@ -2,6 +2,7 @@
 config.json*
 settings.json
 tuning-settings.json*
+model-record.json
 *.log
 __pycache__/
 app/data/

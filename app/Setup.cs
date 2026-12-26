@@ -57,17 +57,26 @@ static class Config
 
 class Item
 {
-    public string Id, Label, File, Folder, Url, Sha, Licence;
+    public string Id, Label, File, Folder, Role, Repo, RepoPath, Url, Sha, Licence, Version;
     public long Size, Unpacked;
-    public bool Optional;
+    public bool LookedUp;  // the newest version is known, rather than only the tested one
+    public readonly string TestedSha;  // the version listed in downloads.json
+    public readonly long TestedSize;
 
-    public Item(Map d)
+    public Item(Map d, string folder)
     {
-        Id = Config.Text(d, "id"); Label = Config.Text(d, "label"); File = Config.Text(d, "file"); Folder = Config.Text(d, "folder");
-        Url = Config.Text(d, "url"); Sha = Config.Text(d, "sha256"); Licence = Config.Text(d, "licence");
-        Size = Convert.ToInt64(d["size"]); Unpacked = d.ContainsKey("unpacked") ? Convert.ToInt64(d["unpacked"]) : 0;
-        Optional = d.ContainsKey("optional") && Equals(d["optional"], true);
+        Id = Config.Text(d, "id"); Label = Config.Text(d, "label"); File = Config.Text(d, "file"); Folder = folder; Role = Config.Text(d, "role");
+        Repo = Config.Text(d, "repo"); RepoPath = Config.Text(d, "path"); Version = Config.Text(d, "version");
+        Url = Config.Text(d, "url"); Sha = TestedSha = Config.Text(d, "sha256"); Licence = Config.Text(d, "licence");
+        Size = TestedSize = Convert.ToInt64(d["size"]); Unpacked = d.ContainsKey("unpacked") ? Convert.ToInt64(d["unpacked"]) : 0;
     }
+}
+
+class Role
+{
+    public string Id, Label, Folder, About;
+    public bool Optional;
+    public Role(Map d) { Id = Config.Text(d, "id"); Label = Config.Text(d, "label"); Folder = Config.Text(d, "folder"); About = Config.Text(d, "about"); Optional = d.ContainsKey("optional") && Equals(d["optional"], true); }
 }
 
 class SetupProblem : Exception { public SetupProblem(string words) : base(words) { } }
@@ -79,10 +88,14 @@ class Setup
     readonly HttpClient net;
     readonly Item comfyItem;
     readonly List<Item> models = new List<Item>();
+    readonly List<Role> roles = new List<Role>();
+    readonly Dictionary<string, string> own = new Dictionary<string, string>();  // a file picked from somewhere else, by role
+    bool latest;  // the repos answered, so sizes and checksums are for the newest version
     readonly List<string> found = new List<string>();
     string newIn;
     CancellationTokenSource stop;
     public Task Work { get; private set; }
+    public bool Changing { get; private set; }  // ComfyUI is being updated, which has to be left to finish
 
     public static readonly Dictionary<string, string> Links = new Dictionary<string, string>
     {
@@ -100,8 +113,9 @@ class Setup
         net = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         net.DefaultRequestHeaders.UserAgent.ParseAdd("Slippers");
         var list = Config.Read(Path.Combine(Config.AppDir, "downloads.json"));
-        comfyItem = new Item((Map)list["comfyui"]);
-        foreach (Map m in (IEnumerable)list["models"]) models.Add(new Item(m));
+        comfyItem = new Item((Map)list["comfyui"], "");
+        foreach (Map r in (IEnumerable)list["roles"]) roles.Add(new Role(r));
+        foreach (Map m in (IEnumerable)list["models"]) models.Add(new Item(m, roles.First(r => r.Id == Config.Text(m, "role")).Folder));
         newIn = Path.GetFullPath(Path.Combine(Config.MakerDir, ".."));
     }
 
@@ -117,9 +131,19 @@ class Setup
         if (!Config.Load().TryGetValue("setup_done", out done) || !Equals(done, true)) return true;
         var root = Config.ComfyRoot;
         if (!IsComfy(root)) return true;
-        bool text = models.Any(m => m.Id.StartsWith("text") && File.Exists(Place(root, m)));
-        return !text || models.Any(m => !m.Optional && !m.Id.StartsWith("text") && !File.Exists(Place(root, m)));
+        return roles.Any(r => !r.Optional && !File.Exists(Path.Combine(root, @"ComfyUI\models", r.Folder, Picked(r))));
     }
+
+    // The file in use for a job: the one picked in setup, or the usual one that's there.
+    string Picked(Role r)
+    {
+        var picks = Sub(Config.Load(), "models");
+        if (picks.ContainsKey(r.Id)) return Config.Text(picks, r.Id);
+        var usual = models.Where(m => m.Role == r.Id).ToList();
+        return (usual.FirstOrDefault(m => File.Exists(Place(Config.ComfyRoot, m))) ?? usual[0]).File;
+    }
+
+    static Map Sub(Map d, string key) { object v; return d.TryGetValue(key, out v) && v is Map ? (Map)v : new Map(); }
 
     static string Place(string root, Item m) { return Path.Combine(root, @"ComfyUI\models", m.Folder, m.File); }
 
@@ -167,7 +191,7 @@ class Setup
     }
 
     // The same model is published with slightly different headers, so a few bytes either way are fine.
-    static bool Alike(string path, Item m) { return Math.Abs(new FileInfo(path).Length - m.Size) < 100000; }
+    static bool Alike(string path, Item m) { long n = new FileInfo(path).Length; return Math.Abs(n - m.Size) < 100000 || Math.Abs(n - m.TestedSize) < 100000; }
 
     string Elsewhere(Item m, string root)
     {
@@ -177,6 +201,197 @@ class Setup
         places.Add(Path.Combine(home, @"ComfyUI\models", m.Folder, m.File));
         places.Add(Path.Combine(home, "Downloads", m.File));
         return places.FirstOrDefault(p => { try { return Alike(p, m); } catch (IOException) { return false; } });
+    }
+
+    // ---- which files can do which job
+
+    // A model file starts with a list of what's in it. FLUX.2 klein 4B, Qwen3 4B and the FLUX.2 VAE each have a part of a telling size.
+    static readonly Dictionary<string, string> Telling = new Dictionary<string, string>
+    {
+        { "draw", "\"(?:model\\.)?(?:diffusion_model\\.)?(?:txt_in|context_embedder)\\.weight\"\\s*:\\s*\\{[^}]*\"shape\"\\s*:\\s*\\[\\s*3072\\s*,\\s*7680\\s*\\]" },
+        { "text", "\"model\\.embed_tokens\\.weight\"\\s*:\\s*\\{[^}]*\"shape\"\\s*:\\s*\\[\\s*\\d+\\s*,\\s*2560\\s*\\]" },
+        { "vae", "\"bn\\.running_mean\"\\s*:\\s*\\{[^}]*\"shape\"\\s*:\\s*\\[\\s*128\\s*\\]" },
+    };
+
+    static string Contents(string path)
+    {
+        try
+        {
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var r = new BinaryReader(f))
+            {
+                if (f.Length < 10) return "";
+                long n = r.ReadInt64();
+                return n < 2 || n > 50000000 || n > f.Length - 8 ? "" : Encoding.UTF8.GetString(r.ReadBytes((int)n));
+            }
+        }
+        catch (IOException) { return ""; }
+        catch (UnauthorizedAccessException) { return ""; }
+    }
+
+    static bool Fits(string role, string path)
+    {
+        var inside = Contents(path);
+        return role == "sharpen" ? inside.StartsWith("{") : Regex.IsMatch(inside, Telling[role]);
+    }
+
+    static List<string> FilesFor(Role r, string root)
+    {
+        var top = Path.Combine(root, @"ComfyUI\models", r.Folder);
+        try { return Directory.GetFiles(top, "*.safetensors", SearchOption.AllDirectories).Where(f => Fits(r.Id, f)).Select(f => f.Substring(top.Length + 1)).OrderBy(f => f).ToList(); }
+        catch (IOException) { return new List<string>(); }
+        catch (UnauthorizedAccessException) { return new List<string>(); }
+    }
+
+    // ---- the newest versions
+
+    async Task<string> Ask(string url, CancellationToken token)
+    {
+        using (var reply = await net.GetAsync(url, token)) { reply.EnsureSuccessStatusCode(); return await reply.Content.ReadAsStringAsync(); }
+    }
+
+    static object Json(string words) { return new JavaScriptSerializer { MaxJsonLength = 20000000 }.DeserializeObject(words); }
+
+    // Looks up the latest version of everything. Anything that can't be looked up stays at the tested version.
+    async Task LookUp()
+    {
+        using (var limit = new CancellationTokenSource(8000))
+        {
+            var jobs = models.GroupBy(m => m.Repo).Select(g => Models(g.Key, g.ToList(), limit.Token)).ToList();
+            jobs.Add(Comfy(limit.Token));
+            latest = (await Task.WhenAll(jobs)).All(ok => ok);
+        }
+    }
+
+    static bool IsSha(string s) { return Regex.IsMatch(s, "^[0-9a-f]{64}$"); }
+
+    async Task<bool> Models(string repo, List<Item> items, CancellationToken token)
+    {
+        try
+        {
+            var commit = Config.Text((Map)Json(await Ask("https://huggingface.co/api/models/" + repo + "/revision/main", token)), "sha");
+            if (!Regex.IsMatch(commit, "^[0-9a-f]{40}$")) return false;
+            var files = ((object[])Json(await Ask("https://huggingface.co/api/models/" + repo + "/tree/" + commit + "?recursive=true", token))).OfType<Map>().ToList();
+            bool all = true;
+            foreach (var m in items)
+            {
+                var f = files.FirstOrDefault(x => Config.Text(x, "path") == m.RepoPath);
+                var sum = f == null ? "" : Config.Text(Sub(f, "lfs"), "oid");
+                if (!IsSha(sum)) { all = false; continue; }  // it was moved or renamed
+                m.Size = Convert.ToInt64(f["size"]); m.Sha = sum; m.LookedUp = true;
+                m.Url = "https://huggingface.co/" + repo + "/resolve/" + commit + "/" + m.RepoPath;
+            }
+            return all;
+        }
+        catch (Exception ex) { if (NoAnswer(ex)) return false; throw; }
+    }
+
+    async Task<bool> Comfy(CancellationToken token)
+    {
+        try
+        {
+            var d = (Map)Json(await Ask("https://api.github.com/repos/" + comfyItem.Repo + "/releases/latest", token));
+            var tag = Config.Text(d, "tag_name");
+            var f = ((object[])d["assets"]).OfType<Map>().FirstOrDefault(x => Config.Text(x, "name") == comfyItem.File);
+            var sum = f == null ? "" : Config.Text(f, "digest").Replace("sha256:", "");
+            if (!Regex.IsMatch(tag, @"^v\d+(\.\d+){1,3}$") || !IsSha(sum)) return false;
+            comfyItem.Version = tag.Substring(1); comfyItem.Label = "ComfyUI " + comfyItem.Version + " for NVIDIA";
+            comfyItem.Size = Convert.ToInt64(f["size"]); comfyItem.Sha = sum; comfyItem.LookedUp = true;
+            comfyItem.Url = "https://github.com/" + comfyItem.Repo + "/releases/download/" + tag + "/" + comfyItem.File;
+            return true;
+        }
+        catch (Exception ex) { if (NoAnswer(ex)) return false; throw; }
+    }
+
+    static bool NoAnswer(Exception ex)
+    {
+        return ex is HttpRequestException || ex is OperationCanceledException || ex is IOException || ex is ArgumentException || ex is InvalidOperationException
+            || ex is InvalidCastException || ex is KeyNotFoundException || ex is NullReferenceException || ex is FormatException;
+    }
+
+    static bool Newer(string a, string b)
+    {
+        Version x, y;
+        return System.Version.TryParse(a, out x) && System.Version.TryParse(b, out y) && x > y;
+    }
+
+    // Checksums of the model files here, so each has to be worked out only once.
+    static readonly string Record = Path.Combine(Config.MakerDir, "model-record.json");
+
+    static string Stamp(string path) { var f = new FileInfo(path); return f.Length + " " + f.LastWriteTimeUtc.Ticks; }
+
+    static void Remember(string path, string sum)
+    {
+        var all = Config.Read(Record);
+        foreach (var gone in all.Keys.Where(k => !File.Exists(k)).ToList()) all.Remove(gone);
+        all[path] = new Map { { "stamp", Stamp(path) }, { "sha256", sum } };
+        File.WriteAllText(Record, new JavaScriptSerializer().Serialize(all), new UTF8Encoding(false));
+    }
+
+    static string SumOf(string path)
+    {
+        var known = Sub(Config.Read(Record), path);
+        if (Config.Text(known, "stamp") == Stamp(path)) return Config.Text(known, "sha256");
+        var sum = Hash(path, CancellationToken.None);
+        Remember(path, sum);
+        return sum;
+    }
+
+    static string Hash(string path, CancellationToken token)
+    {
+        using (var sha = new SHA256Cng())
+        using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
+        {
+            var chunk = new byte[1 << 22]; int n;
+            while ((n = f.Read(chunk, 0, chunk.Length)) > 0) { token.ThrowIfCancellationRequested(); sha.TransformBlock(chunk, 0, n, null, 0); }
+            sha.TransformFinalBlock(chunk, 0, 0);
+            return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+        }
+    }
+
+    // "same" as the published file, an "old" version of it, or some "other" copy, which may be just as good.
+    static string Age(Item m, string path)
+    {
+        try
+        {
+            if (!m.LookedUp) return "same";  // offline, so nothing can be said to be out of date
+            long size = new FileInfo(path).Length;
+            bool recorded = Config.Text(Sub(Config.Read(Record), path), "stamp") == Stamp(path);
+            if (!recorded && size == m.Size && m.Sha == m.TestedSha) return "same";  // nothing newer has come out, so there's no need to read it all
+            if (!recorded && size != m.Size && size != m.TestedSize) return "other";
+            var sum = SumOf(path);
+            return sum == m.Sha ? "same" : recorded || sum == m.TestedSha ? "old" : "other";
+        }
+        catch (IOException) { return "same"; }
+        catch (UnauthorizedAccessException) { return "same"; }
+    }
+
+    bool CanUpdate(string root) { return comfyItem.LookedUp && HasHistory(root) && Newer(comfyItem.Version, Version(root)); }
+
+    static bool HasHistory(string root) { return Directory.Exists(Path.Combine(root, @"ComfyUI\.git")); }
+
+    // What could be updated in a ComfyUI folder: id and newest version. Only files in use count, unless all are asked for.
+    Dictionary<string, string> Updates(string root, bool all)
+    {
+        var news = new Dictionary<string, string>();
+        if (CanUpdate(root)) news["comfyui"] = comfyItem.Version;
+        var used = roles.Select(r => r.Folder + "/" + Picked(r)).ToList();
+        foreach (var m in models)
+            if ((all || used.Contains(m.Folder + "/" + m.File, StringComparer.OrdinalIgnoreCase)) && File.Exists(Place(root, m)) && Age(m, Place(root, m)) == "old") news[m.Id] = m.Sha;
+        return news;
+    }
+
+    // Asked once after opening. Leaves out anything already turned down.
+    public Task<int> CountUpdates()
+    {
+        return Task.Run(async () =>
+        {
+            var config = Config.Load();
+            if (config.ContainsKey("check_updates") && Equals(config["check_updates"], false)) return 0;
+            await LookUp();
+            var no = Sub(config, "skipped");
+            return Updates(Config.ComfyRoot, false).Count(u => Config.Text(no, u.Key) != u.Value);
+        });
     }
 
     static string OnPath(params string[] names)
@@ -261,29 +476,59 @@ class Setup
             {
                 { "path", root }, { "isNew", isNew }, { "version", isNew ? "" : Version(root) }, { "free", Free(root) },
                 { "part", isNew ? Part(Path.Combine(newIn, comfyItem.File)) : 0 },
-                { "models", models.Select(m => { var at = Place(root, m); var there = File.Exists(at); return new Map {
-                    { "id", m.Id }, { "here", there }, { "odd", there && !Alike(at, m) }, { "from", there ? null : Elsewhere(m, root) }, { "part", there ? 0 : Part(at) } }; }).ToList() },
+                { "newer", !isNew && CanUpdate(root) },
+                { "roles", roles.ToDictionary(r => r.Id, r => (object)Options(r, root)) },
             });
         }
         return new Map
         {
             { "kind", "report" }, { "pc", Computer() }, { "tuning", Config.Read(Path.Combine(Config.MakerDir, "tuning.json")) }, { "places", places },
-            { "chosen", Config.Text(config, "comfyui_folder") }, { "newIn", newIn }, { "comfyui", Describe(comfyItem) }, { "items", models.Select(Describe).ToList() },
+            { "chosen", Config.Text(config, "comfyui_folder") }, { "newIn", newIn }, { "latest", latest }, { "check", !(config.ContainsKey("check_updates") && Equals(config["check_updates"], false)) },
+            { "comfyui", new Map { { "size", comfyItem.Size }, { "unpacked", comfyItem.Unpacked }, { "version", comfyItem.Version }, { "tested", Tested() } } },
+            { "roles", roles.Select(r => new Map { { "id", r.Id }, { "label", r.Label }, { "about", r.About }, { "folder", r.Folder }, { "optional", r.Optional } }).ToList() },
+            { "picks", Sub(config, "models") }, { "skipped", Sub(config, "skipped") },
             { "claude", FindClaude(config) }, { "codex", FindCodex(config) }, { "improve", Config.Text(config, "improve_with") }, { "tier", Config.Text(config, "tuned_for") },
             { "again", config.ContainsKey("setup_done") },
         };
     }
 
-    static Map Describe(Item m)
+    string Tested() { return Config.Text((Map)Config.Read(Path.Combine(Config.AppDir, "downloads.json"))["comfyui"], "version"); }
+
+    // Every file that could do a job: the usual ones, others already in the folder, and one picked from elsewhere.
+    List<Map> Options(Role r, string root)
     {
-        return new Map { { "id", m.Id }, { "label", m.Label }, { "file", m.File }, { "folder", m.Folder }, { "size", m.Size }, { "unpacked", m.Unpacked }, { "licence", m.Licence }, { "optional", m.Optional }, { "site", new Uri(m.Url).Host } };
+        var list = new List<Map>();
+        foreach (var m in models.Where(m => m.Role == r.Id))
+        {
+            var at = Place(root, m); bool there = File.Exists(at);
+            list.Add(new Map { { "file", m.File }, { "id", m.Id }, { "label", m.Label }, { "here", there }, { "age", there ? Age(m, at) : "" }, { "newest", m.Sha }, { "from", there ? null : Elsewhere(m, root) },
+                { "size", m.Size }, { "part", Part(at) }, { "site", new Uri(m.Url).Host }, { "licence", m.Licence } });
+        }
+        foreach (var f in FilesFor(r, root).Where(f => list.All(o => !f.Equals((string)o["file"], StringComparison.OrdinalIgnoreCase))))
+            list.Add(new Map { { "file", f }, { "label", f }, { "here", true } });
+        string mine;
+        if (own.TryGetValue(r.Id, out mine) && list.All(o => !Path.GetFileName(mine).Equals((string)o["file"], StringComparison.OrdinalIgnoreCase)))
+            list.Add(new Map { { "file", Path.GetFileName(mine) }, { "label", Path.GetFileName(mine) }, { "here", false }, { "from", mine }, { "size", new FileInfo(mine).Length } });
+        return list;
+    }
+
+    // A model file picked by hand. It's added to ComfyUI's folder when setup finishes.
+    public Task Take(string role, string file)
+    {
+        return Task.Run(() =>
+        {
+            var r = roles.First(x => x.Id == role);
+            if (!Fits(role, file)) throw new SetupProblem(Path.GetFileName(file) + " can't be used as the " + r.Label.ToLowerInvariant() + ". " + (role == "sharpen" ? "It isn't a .safetensors model." : r.About.Substring(r.About.IndexOf(". ") + 2)));
+            own[role] = file;
+            var news = Report(); news["took"] = new Map { { "role", role }, { "file", Path.GetFileName(file) } }; tell(news);
+        });
     }
 
     static long Part(string final) { var f = new FileInfo(final + ".part"); return f.Exists ? f.Length : 0; }
 
     // ---- what the page asks for
 
-    public Task Scan() { return Task.Run(() => { Find(); tell(Report()); }); }
+    public Task Scan() { return Task.Run(async () => { var ask = LookUp(); Find(); await ask; tell(Report()); }); }
 
     public Task Browse(string folder, bool forNew)
     {
@@ -325,7 +570,7 @@ class Setup
         return hit;
     }
 
-    public void Begin(string root, List<string> ids, string improve, string tier)
+    public void Begin(string root, Map picks, List<string> updates, string improve, string tier, bool check)
     {
         if (Work != null && !Work.IsCompleted) return;
         stop = new CancellationTokenSource();
@@ -336,14 +581,29 @@ class Setup
             try
             {
                 root = Checked(root);
-                var wanted = models.Where(m => ids.Contains(m.Id) && !File.Exists(Place(root, m))).ToList();
                 bool fresh = !IsComfy(root);
-                double need = wanted.Where(m => Elsewhere(m, root) == null).Sum(m => (double)(m.Size - Part(Place(root, m))));
+                var get = new List<Item>(); var link = new List<KeyValuePair<string, string>>(); var use = new Map();
+                foreach (var r in roles)
+                {
+                    var file = Config.Text(picks, r.Id);
+                    if (file == "" && r.Optional) { use[r.Id] = ""; continue; }
+                    var o = Options(r, root).FirstOrDefault(x => file.Equals((string)x["file"], StringComparison.OrdinalIgnoreCase));
+                    if (o == null) throw new SetupProblem("The " + r.Label.ToLowerInvariant() + " you picked isn't there any more. Press Look again.");
+                    use[r.Id] = o["file"];
+                    var item = o.ContainsKey("id") ? models.First(m => m.Id == (string)o["id"]) : null;
+                    if (Equals(o["here"], true)) { if (item != null && updates.Contains(item.Id)) get.Add(item); }
+                    else if (o["from"] != null) link.Add(new KeyValuePair<string, string>((string)o["from"], Path.Combine(root, @"ComfyUI\models", r.Folder, (string)o["file"])));
+                    else get.Add(item);
+                }
+                double need = get.Sum(m => (double)(m.Size - Part(Place(root, m))));
+                need += link.Where(l => Path.GetPathRoot(l.Key).ToUpperInvariant() != Path.GetPathRoot(root).ToUpperInvariant()).Sum(l => (double)new FileInfo(l.Key).Length);
                 if (fresh) need += comfyItem.Size - Part(Path.Combine(newIn, comfyItem.File)) + comfyItem.Unpacked;
                 if (need + 1e9 > Free(root)) throw new SetupProblem("There isn't enough room on " + Path.GetPathRoot(root) + ". It needs about " + Math.Ceiling(need / 1e9 + 1) + " GB free.");
                 if (fresh) await NewComfy(root, token);
-                foreach (var m in wanted) await Bring(m, root, token);
-                Finish(root, improve, tier);
+                else if (updates.Contains("comfyui")) UpdateComfy(root, token);
+                foreach (var l in link) await Bring(l.Key, l.Value, token);
+                foreach (var m in get) await Fetch(m, Place(root, m), token);
+                Finish(root, use, improve, tier, check);
                 Say("finished", "Everything is ready.");
             }
             catch (OperationCanceledException) { halted = true; }
@@ -356,16 +616,44 @@ class Setup
         });
     }
 
-    void Finish(string root, string improve, string tier)
+    void Finish(string root, Map use, string improve, string tier, bool check)
     {
         var config = Config.Load();
         config["comfyui_folder"] = root;
+        config["models"] = use;
         config["improve_with"] = improve == "claude" || improve == "codex" ? improve : "local";
         config["tuned_for"] = Regex.IsMatch(tier ?? "", @"^\w{1,8}$") ? tier : "auto";
         if (Config.Text(config, "claude_path") == "" && FindClaude(config) != null) config["claude_path"] = FindClaude(config);
         if (Config.Text(config, "codex_path") == "" && FindCodex(config) != null) config["codex_path"] = FindCodex(config);
+        if (check) config.Remove("check_updates"); else config["check_updates"] = false;
+        config["skipped"] = Updates(root, true).ToDictionary(u => u.Key, u => (object)u.Value);  // whatever is still out of date was turned down
         config["setup_done"] = true;
         Config.Save(config);
+    }
+
+    void UpdateComfy(string root, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string wrong = null;
+        using (var p = new Process { StartInfo = new ProcessStartInfo(Path.Combine(root, @"python_embeded\python.exe"), "-s -B \"" + Path.Combine(Config.AppDir, "update_comfy.py") + "\" \"" + root + "\" v" + comfyItem.Version)
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8 } })
+        {
+            p.StartInfo.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+            p.Start();
+            adopt(p);
+            string line; int steps = 0;
+            // Only the download can be stopped partway. After that, Stop takes effect once ComfyUI is in one piece again.
+            using (token.Register(() => { if (!Changing) try { p.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } }))
+            while ((line = p.StandardOutput.ReadLine()) != null)
+            {
+                if (line.StartsWith("say:")) { Changing = ++steps > 1; Say("doing", line.Substring(4)); }
+                if (line.StartsWith("wrong:")) wrong = line.Substring(6);
+            }
+            p.WaitForExit();
+            Changing = false;
+            token.ThrowIfCancellationRequested();
+            if (p.ExitCode != 0) throw new SetupProblem((wrong ?? "ComfyUI couldn't be updated.") + " Untick its update to carry on without it.");
+        }
     }
 
     async Task NewComfy(string root, CancellationToken token)
@@ -395,13 +683,10 @@ class Setup
         found.Add(root);
     }
 
-    async Task Bring(Item m, string root, CancellationToken token)
+    async Task Bring(string from, string to, CancellationToken token)
     {
-        var to = Place(root, m);
         Directory.CreateDirectory(Path.GetDirectoryName(to));
-        var from = Elsewhere(m, root);
-        if (from == null) { await Fetch(m, to, token); return; }
-        Say("doing", "Adding " + m.Label + " from " + from);
+        Say("doing", "Adding " + Path.GetFileName(to) + " from " + Path.GetDirectoryName(from));
         if (CreateHardLink(to, from, IntPtr.Zero)) return;  // same drive: both places share one copy
         try
         {
@@ -463,17 +748,11 @@ class Setup
             await Task.Delay(1500 * misses, token);
         }
         Say("doing", "Checking " + m.Label);
-        string sum;
-        using (var sha = new SHA256Cng())
-        using (var f = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
-        {
-            var chunk = new byte[1 << 22]; int n;
-            while ((n = f.Read(chunk, 0, chunk.Length)) > 0) { token.ThrowIfCancellationRequested(); sha.TransformBlock(chunk, 0, n, null, 0); }
-            sha.TransformFinalBlock(chunk, 0, 0);
-            sum = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
-        }
+        var sum = Hash(part, token);
         if (sum != m.Sha) { File.Delete(part); throw new SetupProblem(m.File + " didn't match its published checksum, so it was deleted. Try again."); }
+        if (File.Exists(final)) File.Delete(final);  // the old version goes only once the new one has passed its check
         File.Move(part, final);
+        if (m != comfyItem) Remember(final, sum);
     }
 
     void Progress(Item m, long have, double speed)

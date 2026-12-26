@@ -74,11 +74,13 @@ textarea{flex:1;font:inherit;font-size:17px;color:inherit;background:var(--bg);b
 .app h1{display:none}
 .app body{animation:appear .45s ease-out both}@keyframes appear{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.app body{animation:none}}
+header button{white-space:nowrap}
+@media (max-width:760px){html.app #ready{font-size:13px}header button{padding-left:10px;padding-right:10px}}
 </style>
 </head>
 <body>
 <header><div class="w"><h1>Slippers</h1><span id="ready" role="status">Connecting…</span>
-  <button id="past" type="button">Past pictures</button><button id="folder" type="button">Saved folder</button><button id="tune" type="button">Advanced</button><button id="clear" type="button">New chat</button><button id="quit" type="button">Quit</button></div></header>
+  <button id="past" type="button">Past pictures</button><button id="folder" type="button">Saved folder</button><button id="ups" type="button" hidden>Updates</button><button id="tune" type="button">Advanced</button><button id="clear" type="button">New chat</button><button id="quit" type="button">Quit</button></div></header>
 <div id="gpu"><div class="w"><div id="stats"></div><label><input type="checkbox" id="hide">Hide GPU stats</label></div></div>
 <main id="main"><div class="w" id="log" aria-live="polite"></div></main>
 <footer><div class="w">
@@ -289,6 +291,9 @@ $("advf").onsubmit=async e=>{e.preventDefault();const k=$("preset").value;
       const wait=setInterval(()=>{if(ready){clearInterval(wait);if($("tip").textContent.startsWith("Restarting"))tip("Your settings are on.")}},500)}
     else advsay("Applied. The next picture uses these.")}
   catch(err){advsay(err.message,1)}};
+// Called by the app when something newer is out.
+function updates(n){$("ups").hidden=false;$("ups").title=n>1?n+" updates are ready to look at":"An update is ready to look at"}
+$("ups").onclick=()=>chrome.webview.postMessage("setup");
 $("setup").onclick=()=>{$("adv").close();chrome.webview.postMessage("setup")};
 let gpuTimer;
 async function gpuTick(){

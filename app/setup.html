@@ -20,9 +20,11 @@ button:disabled{opacity:.5;cursor:default}.main{background:var(--accent);border-
 .warn{background:var(--warn);color:var(--warnink);border-radius:10px;padding:10px 14px;margin-top:10px}.warn button{color:inherit}
 .opts{display:grid;gap:8px;margin-top:10px}
 .opt{display:grid;grid-template-columns:20px 1fr auto;gap:2px 10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;overflow-wrap:anywhere}
-label.opt{cursor:pointer}.opt:has(input:checked){border-color:var(--accent);background:var(--tint)}
+label.opt{cursor:pointer}.opt:has(>input:checked){border-color:var(--accent);background:var(--tint)}
 .opt input{width:17px;height:17px;margin:0;accent-color:var(--accent)}.opt b{font-weight:600}.opt .soft{grid-column:2/-1}
 .opt i{font-style:normal;color:var(--soft);font-size:14px;white-space:nowrap}
+.opt .soft select,.opt .pick{max-width:100%}.opt.job{grid-template-columns:1fr auto}.opt.job .soft{grid-column:1/-1}.opt.job select{grid-column:1/-1;width:100%;margin:4px 0}.up{display:flex;gap:8px;align-items:center;color:var(--ink);cursor:pointer;margin-top:4px}
+.row input{width:17px;height:17px;margin:0;accent-color:var(--accent);vertical-align:-3px}
 .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}.gap{flex:1}
 footer{border-top:1px solid var(--line);background:var(--panel)}footer .w{padding-top:14px;padding-bottom:14px}
 footer .row{margin:0}#say{flex:1;min-width:220px}.bad{color:var(--bad)}
@@ -40,6 +42,7 @@ footer .row{margin:0}#say{flex:1;min-width:220px}.bad{color:var(--bad)}
     <h2 id="h-comfy">ComfyUI</h2><p class="soft">This is what draws the pictures.</p><div class="opts" id="places" role="radiogroup" aria-labelledby="h-comfy"></div>
     <div class="row"><button type="button" id="browse">Pick another folder…</button><button type="button" id="again">Look again</button></div>
     <h2>Models</h2><p class="soft" id="where"></p><div class="opts" id="models"></div>
+    <div class="row"><label><input type="checkbox" id="check"> Look for new versions when Slippers opens</label></div><p class="soft">It asks huggingface.co and github.com what the latest versions are. Nothing about you or your pictures is sent.</p>
     <h2 id="h-imp">Help with wording</h2><p class="soft">Used only when you press Improve. You can change this later.</p><div class="opts" id="improve" role="radiogroup" aria-labelledby="h-imp"></div>
   </div>
 </div></main>
@@ -48,7 +51,7 @@ footer .row{margin:0}#say{flex:1;min-width:220px}.bad{color:var(--bad)}
 const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 const send=(what,more={})=>chrome.webview.postMessage(JSON.stringify({do:what,...more}));
 const size=b=>b>=1e9?(b/1e9).toFixed(b>=1e10?0:1)+" GB":Math.max(1,Math.round(b/1e6))+" MB";
-let d=null,place=null,improve=null,tier="auto",want=new Set(),off=new Set(),busy=false,plan=[],sofar=0;
+let d=null,place=null,improve=null,tier="auto",picks={},no=new Set(),yes=new Set(),busy=false,plan=[],sofar=0;
 const say=(s,bad)=>{$("say").textContent=s;$("say").classList.toggle("bad",!!bad)};
 const link=(to,text)=>el("button",{type:"button",className:"link",textContent:text,onclick:e=>{e.preventDefault();send("link",{to})}});
 const tierOf=()=>d.tuning.tiers.find(t=>t.id===tier)||d.tuning.tiers.find(t=>d.pc.vram>=t.min_vram);
@@ -56,9 +59,16 @@ const here=()=>d.places.find(p=>p.path===place);
 function radio(group,value,on,title,note,side,pick){
   const i=el("input",{type:"radio",name:group,checked:on,disabled:busy,onchange:pick});
   return el("label",{className:"opt"},i,el("b",{textContent:title}),el("i",{textContent:side||""}),el("span",{className:"soft"},...[].concat(note)))}
-function choose(){  // which models are needed for this folder and this PC
-  const p=here(),got=id=>p.models.find(m=>m.id===id).here,text=got("text")||got("text_small");
-  want=new Set(d.items.filter(m=>!got(m.id)&&(m.id==="text"||m.id==="text_small"?!text&&(m.id==="text_small")===(tierOf().settings.text_model==="small"):true)&&!off.has(m.id)).map(m=>m.id))}
+const opts=r=>here().roles[r],opt=r=>opts(r).find(o=>o.file===picks[r]);
+// Which file does each job: the one picked before, then one that's already here, then the usual download for this PC.
+function choose(){
+  for(const r of d.roles){if(picks[r.id]!==undefined&&(picks[r.id]===""||opt(r.id)))continue;
+    const all=opts(r.id),had=d.picks[r.id],usual=r.id==="text"&&tierOf().settings.text_model==="small"?all.find(o=>o.id==="text_small"):all[0];
+    picks[r.id]=had===""?"":(all.find(o=>o.file===had&&o.here)||(usual.here||usual.from?usual:null)||all.find(o=>o.here)||all.find(o=>o.from)||usual).file}}
+const newer=()=>[...(here().newer?[{id:"comfyui",newest:d.comfyui.version,age:"old"}]:[]),...d.roles.map(r=>opt(r.id)).filter(o=>o&&o.here&&(o.age==="old"||o.age==="other"))];
+// Updates are ticked when setup is opened again, unless they were turned down before. They're never ticked the first time.
+const ticked=u=>yes.has(u.id)||(d.again&&u.age==="old"&&d.skipped[u.id]!==u.newest&&!no.has(u.id));
+const update=(u,words)=>el("label",{className:"up"},el("input",{type:"checkbox",checked:ticked(u),disabled:busy,onchange:e=>{const on=e.target.checked;yes[on?"add":"delete"](u.id);no[on?"delete":"add"](u.id);show()}}),el("span",{textContent:words}));
 function show(){
   const p=here(),pc=d.pc,warns=[];
   $("wait").hidden=true;$("all").hidden=false;$("skip").hidden=busy||!d.again;
@@ -71,31 +81,39 @@ function show(){
   $("tier").replaceChildren(el("option",{value:"auto",textContent:`This PC (${auto.name})`}),...d.tuning.tiers.map(t=>el("option",{value:t.id,textContent:t.name})));$("tier").value=tier;$("tier").disabled=busy;
   const t=tierOf();$("tiersay").textContent=(Object.keys(t.settings).length?"Memory-saving or speed settings are picked to match. ":"The standard settings suit this. ")+(t.tested?"":"Not tested on a PC like this yet. ")+"You can fine-tune everything later under Advanced.";
   $("places").replaceChildren(...d.places.map(x=>radio("place",x.path,x.path===place,x.isNew?"Install a new copy":"Use this one",
-    x.isNew?[x.path+" ",busy?"":el("button",{type:"button",className:"link",textContent:"Change folder",onclick:e=>{e.preventDefault();send("browseNew")}})]:x.path+(x.version&&x.version!=="0.50.0"?` (version ${x.version}; Slippers was tested with 0.50.0)`:""),
-    x.isNew?size(d.comfyui.size)+" download":x.version,()=>{place=x.path;choose();show()})));
+    x.isNew?[x.path+" ",busy?"":el("button",{type:"button",className:"link",textContent:"Change folder",onclick:e=>{e.preventDefault();send("browseNew")}})]:[x.path+(x.version&&x.version!==d.comfyui.tested?` (version ${x.version}; Slippers was tested with ${d.comfyui.tested})`:""),
+      x.newer&&x.path===place?update(newer()[0],`Update to ${d.comfyui.version}. If it doesn’t start afterwards, ${x.version} is put back.`):""],
+    x.isNew?size(d.comfyui.size)+" download":x.version,()=>{place=x.path;picks={};choose();show()})));
   $("browse").disabled=$("again").disabled=busy;
-  $("where").replaceChildren("Each one is checked after downloading. Already have them? Put them in the matching folder and press Look again. ",link("models","See where they come from"));
-  $("models").replaceChildren(...d.items.filter(m=>{const s=p.models.find(x=>x.id===m.id);return s.here||want.has(m.id)||off.has(m.id)}).map(m=>{
-    const s=p.models.find(x=>x.id===m.id),box=el("input",{type:"checkbox",checked:s.here||want.has(m.id),disabled:busy||s.here||!m.optional,onchange:e=>{e.target.checked?off.delete(m.id):off.add(m.id);choose();show()}});
-    box.setAttribute("aria-label",m.label);
-    const note=s.here?(s.odd?"Already there, but it’s a different version from the one tested":"Already there"):s.from?"Found at "+s.from:`From ${m.site}, licence ${m.licence}, into models\\${m.folder}`+(s.part?`. ${size(s.part)} already downloaded`:"");
-    return el(m.optional&&!s.here?"label":"div",{className:"opt"},box,el("b",{textContent:m.label+(m.optional?" (optional)":"")}),el("i",{textContent:s.here?"":s.from?"no download":size(m.size)}),el("span",{className:"soft",textContent:note}))}));
+  const lost=d.again?d.roles.filter(r=>{const o=opt(r.id),had=d.picks[r.id];return !r.optional&&!(had?opts(r.id).some(x=>x.file===had&&x.here):o&&o.here)}):[];
+  $("where").replaceChildren(...(lost.length?[el("span",{className:"warn",style:"display:block",textContent:`${lost.map(r=>r.label).join(" and ")} ${lost.length>1?"aren’t":"isn’t"} where ${lost.length>1?"they were":"it was"}. Get the latest version below, or pick a different file.`})]:[]),
+    d.latest?"Downloads are the latest versions from each model’s public page, and each one is checked. ":"Couldn’t look up the latest versions, so these are the ones Slippers was tested with. ",link("models","See where they come from"));
+  $("models").replaceChildren(...d.roles.map(r=>{const o=opt(r.id),s=el("select",{disabled:busy,onchange:()=>{picks[r.id]=s.value;show()}},
+      ...opts(r.id).map(x=>el("option",{value:x.file,textContent:x.label+(x.here?", already here":x.from?", found on this PC":", download "+size(x.size))})),...(r.optional?[el("option",{value:"",textContent:"Go without"})]:[]));
+    s.value=picks[r.id];s.setAttribute("aria-label",r.label);
+    const note=!o||o.here?"":o.from?"Found at "+o.from+". ":`From ${o.site}, licence ${o.licence}, into models\\${r.folder}. `+(o.part?`${size(o.part)} already downloaded. `:"");
+    return el("div",{className:"opt job"},el("b",{textContent:r.label+(r.optional?" (optional)":"")}),el("i",{textContent:!o||o.here||o.from?"":size(o.size)}),s,
+      el("span",{className:"soft"},note||r.about+" ",el("button",{type:"button",className:"link",textContent:"Use another file…",disabled:busy,onclick:()=>send("file",{role:r.id})}),
+        o&&o.here&&o.age==="old"?update(o,`A newer version is out. Update it (${size(o.size)}).`):"",o&&o.here&&o.age==="other"?update(o,`This is a different copy from the published one. That’s fine if it works. Replace it with the latest (${size(o.size)}).`):""))}));
+  $("check").disabled=busy;
   const cli=(id,name,maker)=>radio("improve",id,improve===id,name,d[id]?`Found on this PC. Uses your own sign-in, sends the wording to ${maker} and counts toward your usage.`:["Not found on this PC. Install it and sign in, then press Look again. ",link(id,"Get it")],"",()=>{improve=id;show()});
   $("improve").replaceChildren(cli("claude","Claude Code","Anthropic"),cli("codex","Codex, OpenAI’s command line","OpenAI"),
     radio("improve","local",improve==="local","Just this PC","Uses the text model above. Nothing is sent anywhere. The wording is simpler.","",()=>{improve="local";show()}));
   $("improve").querySelectorAll("input").forEach((i,n)=>{if(n<2&&!d[["claude","codex"][n]])i.disabled=true});
-  plan=[...(p.isNew?[{id:"comfyui",size:d.comfyui.size,left:d.comfyui.size-p.part}]:[]),...d.items.filter(m=>want.has(m.id)&&!p.models.find(x=>x.id===m.id).from).map(m=>({id:m.id,size:m.size,left:m.size-p.models.find(x=>x.id===m.id).part}))];
+  const ups=newer().filter(ticked);
+  plan=[...(p.isNew?[{id:"comfyui",size:d.comfyui.size,left:d.comfyui.size-p.part}]:[]),...d.roles.map(r=>opt(r.id)).filter(o=>o&&(o.here?ups.includes(o):!o.from)).map(o=>({id:o.id,size:o.size,left:o.size-o.part}))];
   const left=plan.reduce((a,x)=>a+x.left,0),need=left+(p.isNew?d.comfyui.unpacked:0),short=need+1e9>p.free;
-  $("discard").hidden=busy||!(p.part||p.models.some(m=>m.part));
-  if(!busy){$("go").hidden=false;$("go").disabled=short;$("go").textContent=left?`Download ${size(left)} and finish`:"Finish";
-    say(short?`Not enough room on ${p.path.slice(0,2)}. This needs about ${size(need+1e9)} free and there’s ${size(p.free)}.`:left?`${size(p.free)} free on ${p.path.slice(0,2)}. Nothing downloads until you press the button.`:"Everything it needs is here.",short)}}
+  $("discard").hidden=busy||!(p.part||d.roles.some(r=>opts(r.id).some(o=>o.part)));
+  if(!busy){$("go").hidden=false;$("go").disabled=short;$("go").textContent=left?`Download ${size(left)} and finish`:ups.length?"Update and finish":"Finish";
+    say(short?`Not enough room on ${p.path.slice(0,2)}. This needs about ${size(need+1e9)} free and there’s ${size(p.free)}.`:left?`${size(p.free)} free on ${p.path.slice(0,2)}. Nothing downloads until you press the button.`:ups.length?"Nothing changes until you press the button.":"Everything it needs is here.",short)}}
 // Called by the app.
 function on(m){
   if(m.kind==="report"){const first=!d;d=m;
-    if(first){improve=["claude","codex","local"].includes(m.improve)&&(m.improve==="local"||m[m.improve])?m.improve:m.claude?"claude":m.codex?"codex":"local";tier=m.tuning.tiers.some(t=>t.id===m.tier)?m.tier:"auto";if(m.again)$("hi").textContent="Setup"}
+    if(first){improve=["claude","codex","local"].includes(m.improve)&&(m.improve==="local"||m[m.improve])?m.improve:m.claude?"claude":m.codex?"codex":"local";tier=m.tuning.tiers.some(t=>t.id===m.tier)?m.tier:"auto";$("check").checked=m.check;if(m.again)$("hi").textContent="Setup"}
     else if(improve!=="local"&&!m[improve])improve="local";
     if(m.pick)place=m.pick;
-    if(!here()){const full=x=>x.models.filter(y=>y.here).length;place=(d.places.find(x=>x.path===m.chosen)||[...d.places].filter(x=>!x.isNew).sort((a,b)=>full(b)-full(a))[0]||d.places[0]).path}
+    if(m.took)picks[m.took.role]=m.took.file;
+    if(!here()){const full=x=>d.roles.filter(r=>x.roles[r.id].some(o=>o.here)).length;place=(d.places.find(x=>x.path===m.chosen)||[...d.places].filter(x=>!x.isNew).sort((a,b)=>full(b)-full(a))[0]||d.places[0]).path}
     choose();const words=last;last=null;show();if(words)say(...words)}
   if(m.kind==="progress"){const at=plan.findIndex(x=>x.id===m.id),before=plan.slice(0,Math.max(0,at)).reduce((a,x)=>a+x.size,0),all=plan.reduce((a,x)=>a+x.size,0),done=before+m.have;
     $("bar").hidden=false;$("bar").firstChild.style.width=100*done/all+"%";
@@ -106,12 +124,12 @@ function on(m){
   if(m.kind==="halted"||m.kind==="problem"){last=[m.words,m.kind==="problem"];working(false);say(...last);if(!busy&&d&&m.kind==="problem"&&!wasBusy)last=null}}
 let last=null,wasBusy=false;
 function working(on){wasBusy=busy;busy=on;$("bar").hidden=!on||!plan.length;$("bar").firstChild.style.width="0";$("stop").hidden=!on;$("go").hidden=on;$("discard").hidden=$("skip").hidden=on;if(d)show()}
-$("go").onclick=()=>{working(true);say("Starting…");send("begin",{path:place,models:[...want],improve,tier})};
+$("go").onclick=()=>{working(true);say("Starting…");send("begin",{path:place,picks,updates:newer().filter(ticked).map(u=>u.id),improve,tier,check:$("check").checked})};
 $("stop").onclick=()=>{say("Stopping…");send("stop")};
 $("skip").onclick=()=>send("skip");
 $("discard").onclick=()=>send("discard",{path:place});
 $("browse").onclick=()=>send("browse");$("again").onclick=()=>{say("Looking…");send("scan")};
-$("tier").onchange=()=>{tier=$("tier").value;choose();show()};
+$("tier").onchange=()=>{tier=$("tier").value;if(opt("text")&&!opt("text").here)delete picks.text;choose();show()};
 send("scan");
 </script>
 </body>

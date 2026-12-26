@@ -66,7 +66,12 @@ def vram_gb():
         return 0
 
 
-def recommended(vram, ram, tier="auto"):
+def is_fast(name):
+    """The quick version of FLUX.2 klein is made for 4 steps and no guidance. The base version has "base" in its name."""
+    return "klein" in name.lower() and "base" not in name.lower()
+
+
+def recommended(vram, ram, tier="auto", fast=False, text=None):
     with open(os.path.join(HERE, "tuning.json"), encoding="utf-8") as f:
         rules = json.load(f)
     row = next((t for t in rules["tiers"] if t["id"] == tier), None) or next(t for t in rules["tiers"] if vram >= t["min_vram"])
@@ -74,6 +79,10 @@ def recommended(vram, ram, tier="auto"):
     values.update(row["settings"])
     if ram and ram < rules["low_ram"]["below"]:
         values.update(rules["low_ram"]["settings"])
+    if text:  # the one picked in setup
+        values["text_model"] = "small" if text == TEXT_MODELS["small"] else "full"
+    if fast:
+        values.update(steps=4, guidance=1.0)
     return values, row
 
 
@@ -140,9 +149,10 @@ def launch_args(v):
 
 
 class Tuning:
-    def __init__(self, tier="auto"):
+    def __init__(self, tier="auto", fast=False, text=None):
         self.vram, self.ram = vram_gb(), ram_gb()
-        self.best, self.row = recommended(self.vram, self.ram, tier)
+        self.best, self.row = recommended(self.vram, self.ram, tier, fast, text)
+        self.fast = fast
         try:
             with open(STORE, encoding="utf-8") as f:
                 d = json.load(f)
@@ -154,6 +164,8 @@ class Tuning:
                 self.presets[str(k)] = check(v)
             except (ValueError, AttributeError):
                 pass
+        if d.get("values") and bool(d.get("fast")) != fast:  # those were for the other kind of picture model
+            d["values"] = {k: v for k, v in d["values"].items() if k not in ("steps", "guidance")}
         try:
             self.now = check(dict(self.best, **d["values"])) if d.get("values") else dict(self.best)
         except (ValueError, TypeError):
@@ -166,7 +178,7 @@ class Tuning:
                 os.remove(STORE)
             return
         with open(STORE + ".new", "w", encoding="utf-8") as f:
-            json.dump({"name": self.name, "values": self.now if changed else None, "presets": self.presets}, f, indent=1)
+            json.dump({"name": self.name, "fast": self.fast, "values": self.now if changed else None, "presets": self.presets}, f, indent=1)
         os.replace(STORE + ".new", STORE)
 
     def use(self, values, name=None):

@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the bundled Py
 from improve import CONFIG, NAMES, TEXT_MODEL, WITH, fix_spelling, improve
 from spelling import fix
 from titles import title
-from tuning import BY_ID, FIELDS, TEXT_MODELS, Tuning, launch_args
+from tuning import BY_ID, FIELDS, TEXT_MODELS, Tuning, is_fast, launch_args
 from understand import understand
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -39,7 +39,11 @@ COMFY = "http://127.0.0.1:8188/api"
 PORT = 8190
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
-UPSCALER = "RealESRGAN_x4plus.safetensors"  # optional; used for sharper enlarging when present
+PICKED = CONFIG.get("models") or {}  # the files chosen in setup, by what they're for
+DRAW = PICKED.get("draw") or "flux-2-klein-base-4b.safetensors"
+FAST = is_fast(DRAW)
+VAE = PICKED.get("vae") or "flux2-vae.safetensors"
+UPSCALER = PICKED.get("sharpen", "RealESRGAN_x4plus.safetensors")  # optional; used for sharper enlarging when present
 UPSCALER_PATH = os.path.join(COMFY_ROOT, "ComfyUI", "models", "upscale_models", UPSCALER)
 # Pictures are named relative to ComfyUI's output folder: "x.png" or "image-maker/x.png".
 NAME_RE = re.compile(r'^(?:' + SUBFOLDER + r'/)?[^/\\:*?"<>|\x00-\x1f]+\.png$', re.I)
@@ -48,7 +52,10 @@ comfy_child = None  # ComfyUI, when this program started it
 comfy_log = None
 started_with = None  # the launch options in use
 notice = None  # something the page should say once
-tuning = Tuning(CONFIG.get("tuned_for") or "auto")
+tuning = Tuning(CONFIG.get("tuned_for") or "auto", FAST, PICKED.get("text"))
+if PICKED.get("text") and PICKED["text"] not in TEXT_MODELS.values():
+    TEXT_MODELS["full"] = PICKED["text"]
+    BY_ID["text_model"]["options"][0] = ["full", "Picked in setup"]
 jobs = {}  # prompt_id -> {"state", "error", "created"}
 lock = threading.Lock()
 
@@ -120,9 +127,9 @@ def workflow(meta, source=None):
         picture = ["20", 0]
     else:
         g.update({
-            "1": n("UNETLoader", unet_name="flux-2-klein-base-4b.safetensors", weight_dtype=t["weights"]),
+            "1": n("UNETLoader", unet_name=DRAW, weight_dtype=t["weights"]),
             "2": n("CLIPLoader", clip_name=text_model(), type="flux2", device=t["text_device"]),
-            "3": n("VAELoader", vae_name="flux2-vae.safetensors"),
+            "3": n("VAELoader", vae_name=VAE),
             "4": n("CLIPTextEncode", clip=["2", 0], text=words),
             "5": n("CLIPTextEncode", clip=["2", 0], text=t["avoid"]),
             "6": n("EmptyFlux2LatentImage", width=w, height=h, batch_size=1),

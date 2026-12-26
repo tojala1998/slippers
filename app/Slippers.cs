@@ -177,7 +177,10 @@ class MainWindow : Form
             if (what == "discard") await setup.Discard(path);
             if (what == "link" && Setup.Links.ContainsKey(Config.Text(d, "to"))) Process.Start(Setup.Links[Config.Text(d, "to")]);
             if (what == "skip") await Start();
-            if (what == "begin") setup.Begin(path, ((IEnumerable)d["models"]).Cast<object>().Select(x => x.ToString()).ToList(), Config.Text(d, "improve"), Config.Text(d, "tier"));
+            if (what == "begin") setup.Begin(path, (Map)d["picks"], ((IEnumerable)d["updates"]).Cast<object>().Select(x => x.ToString()).ToList(), Config.Text(d, "improve"), Config.Text(d, "tier"), Equals(d["check"], true));
+            if (what == "file")
+                using (var box = new OpenFileDialog { Title = "Pick a model file", Filter = "Model files (*.safetensors)|*.safetensors" })
+                    if (box.ShowDialog(this) == DialogResult.OK) await setup.Take(Config.Text(d, "role"), box.FileName);
             if (what == "browse" || what == "browseNew")
                 using (var box = new FolderBrowserDialog { Description = what == "browse" ? "Pick your ComfyUI_windows_portable folder" : "Pick where to put ComfyUI", ShowNewFolderButton = what != "browse" })
                     if (box.ShowDialog(this) == DialogResult.OK) await setup.Browse(box.SelectedPath, what == "browseNew");
@@ -295,6 +298,16 @@ class MainWindow : Form
             if (!closing) await Go(Home);
         }
         finally { starting = false; }
+        if (!closing) await TellUpdates();
+    }
+
+    // Shows an Updates button on the page if something newer is out. Being offline is fine.
+    async Task TellUpdates()
+    {
+        int n = 0;
+        try { n = await setup.CountUpdates(); }
+        catch (Exception) { return; }  // never worth interrupting for
+        if (n > 0 && !closing && web.CoreWebView2.Source.StartsWith(Home, StringComparison.Ordinal)) await web.CoreWebView2.ExecuteScriptAsync("updates(" + n + ")");
     }
 
     async Task StopServer()
@@ -326,7 +339,7 @@ class MainWindow : Form
             closing = false;
             return;
         }
-        if (fetching) { setup.Stop(); await Task.WhenAny(setup.Work, Task.Delay(5000)); }
+        if (fetching) { setup.Stop(); await Task.WhenAny(setup.Work, Task.Delay(setup.Changing ? 600000 : 5000)); }
         if (Busy(state))
         {
             if (MessageBox.Show(this, "A picture is still being made. Close anyway?", "Slippers", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
