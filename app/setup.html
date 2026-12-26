@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Slippers setup</title>
+<style>
+:root{--bg:#f4f6f4;--panel:#fff;--ink:#17211b;--soft:#56655c;--line:#d3dcd6;--accent:#1f7a4d;--on:#fff;--tint:#e0f0e7;--warn:#fff1d6;--warnink:#5f4100;--bad:#a3281f}
+@media (prefers-color-scheme:dark){:root{--bg:#121714;--panel:#1b221e;--ink:#e8eeea;--soft:#9dada4;--line:#334039;--accent:#5cc48e;--on:#0c1a12;--tint:#20382b;--warn:#3b2f12;--warnink:#ffdf9c;--bad:#ff9a90}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+.w{width:100%;max-width:800px;margin:0 auto;padding:0 20px}
+main{flex:1;overflow-y:auto}main .w{padding-top:26px;padding-bottom:30px}
+.top{display:flex;gap:16px;align-items:center}.top img{width:72px;height:72px}
+h1{font-size:24px;margin:0;font-weight:650}h2{font-size:17px;margin:30px 0 2px;font-weight:650}
+p{margin:0}.soft{color:var(--soft);font-size:14px}
+button,select{font:inherit;color:var(--ink);border-radius:10px;border:1px solid var(--line);background:transparent;padding:7px 14px;cursor:pointer}select{background:var(--panel)}
+button:disabled{opacity:.5;cursor:default}.main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:650;padding:10px 22px}
+.link{border:0;padding:0;color:var(--accent);text-decoration:underline;border-radius:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.warn{background:var(--warn);color:var(--warnink);border-radius:10px;padding:10px 14px;margin-top:10px}.warn button{color:inherit}
+.opts{display:grid;gap:8px;margin-top:10px}
+.opt{display:grid;grid-template-columns:20px 1fr auto;gap:2px 10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;overflow-wrap:anywhere}
+label.opt{cursor:pointer}.opt:has(input:checked){border-color:var(--accent);background:var(--tint)}
+.opt input{width:17px;height:17px;margin:0;accent-color:var(--accent)}.opt b{font-weight:600}.opt .soft{grid-column:2/-1}
+.opt i{font-style:normal;color:var(--soft);font-size:14px;white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}.gap{flex:1}
+footer{border-top:1px solid var(--line);background:var(--panel)}footer .w{padding-top:14px;padding-bottom:14px}
+footer .row{margin:0}#say{flex:1;min-width:220px}.bad{color:var(--bad)}
+#bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:10px}#bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main><div class="w">
+  <div class="top"><img src="slippers.png" alt=""><div><h1 id="hi">Let’s get you set up</h1><p class="soft">Slippers is a front end for ComfyUI. Say what you want in plain words and it makes the picture on this PC.</p></div></div>
+  <p id="wait" class="row">Looking for what’s already here…</p>
+  <div id="all" hidden>
+    <h2>This PC</h2><p id="pc"></p><div id="warns"></div>
+    <div class="row"><label for="tier">Tune ComfyUI for</label><select id="tier"></select></div><p class="soft" id="tiersay"></p>
+    <h2 id="h-comfy">ComfyUI</h2><p class="soft">This is what draws the pictures.</p><div class="opts" id="places" role="radiogroup" aria-labelledby="h-comfy"></div>
+    <div class="row"><button type="button" id="browse">Pick another folder…</button><button type="button" id="again">Look again</button></div>
+    <h2>Models</h2><p class="soft" id="where"></p><div class="opts" id="models"></div>
+    <h2 id="h-imp">Help with wording</h2><p class="soft">Used only when you press Improve. You can change this later.</p><div class="opts" id="improve" role="radiogroup" aria-labelledby="h-imp"></div>
+  </div>
+</div></main>
+<footer><div class="w"><div id="bar" hidden><i></i></div><div class="row"><span id="say" role="status"></span><button type="button" id="discard" hidden>Delete unfinished downloads</button><button type="button" id="skip" hidden>Cancel</button><button type="button" id="stop" hidden>Stop</button><button type="button" class="main" id="go" disabled>Finish</button></div></div></footer>
+<script>
+const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const send=(what,more={})=>chrome.webview.postMessage(JSON.stringify({do:what,...more}));
+const size=b=>b>=1e9?(b/1e9).toFixed(b>=1e10?0:1)+" GB":Math.max(1,Math.round(b/1e6))+" MB";
+let d=null,place=null,improve=null,tier="auto",want=new Set(),off=new Set(),busy=false,plan=[],sofar=0;
+const say=(s,bad)=>{$("say").textContent=s;$("say").classList.toggle("bad",!!bad)};
+const link=(to,text)=>el("button",{type:"button",className:"link",textContent:text,onclick:e=>{e.preventDefault();send("link",{to})}});
+const tierOf=()=>d.tuning.tiers.find(t=>t.id===tier)||d.tuning.tiers.find(t=>d.pc.vram>=t.min_vram);
+const here=()=>d.places.find(p=>p.path===place);
+function radio(group,value,on,title,note,side,pick){
+  const i=el("input",{type:"radio",name:group,checked:on,disabled:busy,onchange:pick});
+  return el("label",{className:"opt"},i,el("b",{textContent:title}),el("i",{textContent:side||""}),el("span",{className:"soft"},...[].concat(note)))}
+function choose(){  // which models are needed for this folder and this PC
+  const p=here(),got=id=>p.models.find(m=>m.id===id).here,text=got("text")||got("text_small");
+  want=new Set(d.items.filter(m=>!got(m.id)&&(m.id==="text"||m.id==="text_small"?!text&&(m.id==="text_small")===(tierOf().settings.text_model==="small"):true)&&!off.has(m.id)).map(m=>m.id))}
+function show(){
+  const p=here(),pc=d.pc,warns=[];
+  $("wait").hidden=true;$("all").hidden=false;$("skip").hidden=busy||!d.again;
+  $("pc").textContent=(pc.gpu?`${pc.gpu} with ${pc.vram} GB of graphics memory`:"No NVIDIA graphics card found")+`, and ${pc.ram} GB of RAM.`;
+  if(!pc.gpu)warns.push(["No NVIDIA card detected. Pictures will be extremely slow or may not work at all. If you do have one, it may need a driver. ","driver","Get NVIDIA drivers"]);
+  else if(pc.vram<d.tuning.low_vram)warns.push([`Low VRAM detected (${pc.vram} GB). Pictures might be slow or not work at all.`]);
+  if(pc.ram&&pc.ram<d.tuning.low_ram.below)warns.push([`Low RAM detected (${pc.ram} GB). Loading the models might be slow or fail.`]);
+  $("warns").replaceChildren(...warns.map(w=>el("p",{className:"warn"},w[0],...(w[1]?[link(w[1],w[2])]:[]))));
+  const auto=d.tuning.tiers.find(t=>pc.vram>=t.min_vram);
+  $("tier").replaceChildren(el("option",{value:"auto",textContent:`This PC (${auto.name})`}),...d.tuning.tiers.map(t=>el("option",{value:t.id,textContent:t.name})));$("tier").value=tier;$("tier").disabled=busy;
+  const t=tierOf();$("tiersay").textContent=(Object.keys(t.settings).length?"Memory-saving or speed settings are picked to match. ":"The standard settings suit this. ")+(t.tested?"":"Not tested on a PC like this yet. ")+"You can fine-tune everything later under Advanced.";
+  $("places").replaceChildren(...d.places.map(x=>radio("place",x.path,x.path===place,x.isNew?"Install a new copy":"Use this one",
+    x.isNew?[x.path+" ",busy?"":el("button",{type:"button",className:"link",textContent:"Change folder",onclick:e=>{e.preventDefault();send("browseNew")}})]:x.path+(x.version&&x.version!=="0.50.0"?` (version ${x.version}; Slippers was tested with 0.50.0)`:""),
+    x.isNew?size(d.comfyui.size)+" download":x.version,()=>{place=x.path;choose();show()})));
+  $("browse").disabled=$("again").disabled=busy;
+  $("where").replaceChildren("Each one is checked after downloading. Already have them? Put them in the matching folder and press Look again. ",link("models","See where they come from"));
+  $("models").replaceChildren(...d.items.filter(m=>{const s=p.models.find(x=>x.id===m.id);return s.here||want.has(m.id)||off.has(m.id)}).map(m=>{
+    const s=p.models.find(x=>x.id===m.id),box=el("input",{type:"checkbox",checked:s.here||want.has(m.id),disabled:busy||s.here||!m.optional,onchange:e=>{e.target.checked?off.delete(m.id):off.add(m.id);choose();show()}});
+    box.setAttribute("aria-label",m.label);
+    const note=s.here?(s.odd?"Already there, but it’s a different version from the one tested":"Already there"):s.from?"Found at "+s.from:`From ${m.site}, licence ${m.licence}, into models\\${m.folder}`+(s.part?`. ${size(s.part)} already downloaded`:"");
+    return el(m.optional&&!s.here?"label":"div",{className:"opt"},box,el("b",{textContent:m.label+(m.optional?" (optional)":"")}),el("i",{textContent:s.here?"":s.from?"no download":size(m.size)}),el("span",{className:"soft",textContent:note}))}));
+  const cli=(id,name,maker)=>radio("improve",id,improve===id,name,d[id]?`Found on this PC. Uses your own sign-in, sends the wording to ${maker} and counts toward your usage.`:["Not found on this PC. Install it and sign in, then press Look again. ",link(id,"Get it")],"",()=>{improve=id;show()});
+  $("improve").replaceChildren(cli("claude","Claude Code","Anthropic"),cli("codex","Codex, OpenAI’s command line","OpenAI"),
+    radio("improve","local",improve==="local","Just this PC","Uses the text model above. Nothing is sent anywhere. The wording is simpler.","",()=>{improve="local";show()}));
+  $("improve").querySelectorAll("input").forEach((i,n)=>{if(n<2&&!d[["claude","codex"][n]])i.disabled=true});
+  plan=[...(p.isNew?[{id:"comfyui",size:d.comfyui.size,left:d.comfyui.size-p.part}]:[]),...d.items.filter(m=>want.has(m.id)&&!p.models.find(x=>x.id===m.id).from).map(m=>({id:m.id,size:m.size,left:m.size-p.models.find(x=>x.id===m.id).part}))];
+  const left=plan.reduce((a,x)=>a+x.left,0),need=left+(p.isNew?d.comfyui.unpacked:0),short=need+1e9>p.free;
+  $("discard").hidden=busy||!(p.part||p.models.some(m=>m.part));
+  if(!busy){$("go").hidden=false;$("go").disabled=short;$("go").textContent=left?`Download ${size(left)} and finish`:"Finish";
+    say(short?`Not enough room on ${p.path.slice(0,2)}. This needs about ${size(need+1e9)} free and there’s ${size(p.free)}.`:left?`${size(p.free)} free on ${p.path.slice(0,2)}. Nothing downloads until you press the button.`:"Everything it needs is here.",short)}}
+// Called by the app.
+function on(m){
+  if(m.kind==="report"){const first=!d;d=m;
+    if(first){improve=["claude","codex","local"].includes(m.improve)&&(m.improve==="local"||m[m.improve])?m.improve:m.claude?"claude":m.codex?"codex":"local";tier=m.tuning.tiers.some(t=>t.id===m.tier)?m.tier:"auto";if(m.again)$("hi").textContent="Setup"}
+    else if(improve!=="local"&&!m[improve])improve="local";
+    if(m.pick)place=m.pick;
+    if(!here()){const full=x=>x.models.filter(y=>y.here).length;place=(d.places.find(x=>x.path===m.chosen)||[...d.places].filter(x=>!x.isNew).sort((a,b)=>full(b)-full(a))[0]||d.places[0]).path}
+    choose();const words=last;last=null;show();if(words)say(...words)}
+  if(m.kind==="progress"){const at=plan.findIndex(x=>x.id===m.id),before=plan.slice(0,Math.max(0,at)).reduce((a,x)=>a+x.size,0),all=plan.reduce((a,x)=>a+x.size,0),done=before+m.have;
+    $("bar").hidden=false;$("bar").firstChild.style.width=100*done/all+"%";
+    const secs=m.speed>0?(all-done)/m.speed:0,mins=Math.ceil(secs/60);
+    say(`${m.label}: ${size(m.have)} of ${size(m.size)}, ${size(m.speed)} a second.`+(secs>2?` About ${secs<60?"a minute":mins<90?mins+" minutes":Math.round(mins/60)+" hours"} left in all.`:""))}
+  if(m.kind==="doing")say(m.words+(/[.…]$/.test(m.words)?"":"…"));
+  if(m.kind==="finished"){$("bar").hidden=true;$("stop").hidden=true;say(m.words)}
+  if(m.kind==="halted"||m.kind==="problem"){last=[m.words,m.kind==="problem"];working(false);say(...last);if(!busy&&d&&m.kind==="problem"&&!wasBusy)last=null}}
+let last=null,wasBusy=false;
+function working(on){wasBusy=busy;busy=on;$("bar").hidden=!on||!plan.length;$("bar").firstChild.style.width="0";$("stop").hidden=!on;$("go").hidden=on;$("discard").hidden=$("skip").hidden=on;if(d)show()}
+$("go").onclick=()=>{working(true);say("Starting…");send("begin",{path:place,models:[...want],improve,tier})};
+$("stop").onclick=()=>{say("Stopping…");send("stop")};
+$("skip").onclick=()=>send("skip");
+$("discard").onclick=()=>send("discard",{path:place});
+$("browse").onclick=()=>send("browse");$("again").onclick=()=>{say("Looking…");send("scan")};
+$("tier").onchange=()=>{tier=$("tier").value;choose();show()};
+send("scan");
+</script>
+</body>
+</html>

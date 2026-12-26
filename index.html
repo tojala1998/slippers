@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slippers</title>
+<style>
+:root{--bg:#f4f6f4;--panel:#fff;--ink:#17211b;--soft:#56655c;--line:#d3dcd6;--accent:#1f7a4d;--on:#fff;--tint:#e0f0e7;--bad:#a3281f}
+@media (prefers-color-scheme:dark){:root{--bg:#121714;--panel:#1b221e;--ink:#e8eeea;--soft:#9dada4;--line:#334039;--accent:#5cc48e;--on:#0c1a12;--tint:#20382b;--bad:#ff9a90}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+.w{width:100%;max-width:860px;margin:0 auto;padding:0 20px}
+header{border-bottom:1px solid var(--line)}
+header .w{display:flex;align-items:center;gap:12px;padding-top:12px;padding-bottom:12px}
+h1{font-size:18px;margin:0;font-weight:650}
+#ready{font-size:14px;color:var(--soft);margin-right:auto}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);padding:7px 14px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{flex:1;overflow-y:auto}
+#gpu{border-bottom:1px solid var(--line);font-size:14px;color:var(--soft)}
+#gpu .w{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;padding-top:7px;padding-bottom:7px}
+#gpu b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+#stats{display:flex;flex-wrap:wrap;gap:4px 22px}#stats[hidden]{display:none}
+#stats>span{display:flex;align-items:center;gap:7px}
+#stats i{display:block;width:64px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}#stats i::after{content:"";display:block;height:100%;width:var(--v,0%);background:var(--accent)}
+#gpu label{margin-left:auto;display:flex;align-items:center;gap:7px;cursor:pointer}#gpu input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+#log{padding-top:24px;padding-bottom:24px;display:grid;gap:28px}
+.me{justify-self:end;max-width:80%;background:var(--tint);border-radius:14px 14px 4px 14px;padding:10px 14px;margin:0 0 10px auto;width:fit-content;overflow-wrap:anywhere}
+.info{color:var(--soft);font-size:14px;margin:0 0 10px}
+.info.bad{color:var(--bad)}
+.pics{display:flex;flex-wrap:wrap;gap:12px}
+figure{margin:0;border:2px solid transparent;border-radius:12px;overflow:hidden;background:var(--panel);flex:0 1 auto;max-width:100%}
+.pics.many figure{width:calc(50% - 6px)}
+figure img{display:block;max-width:100%;max-height:min(60vh,560px)}
+.pics.many img{width:100%;max-height:none}
+figure.on{border-color:var(--accent)}
+.took{margin:0;padding:8px 10px 0;font-size:14px;color:var(--soft)}
+.acts{display:flex;gap:6px;padding:8px}
+.acts>*{flex:1;text-align:center;font-size:14px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none;white-space:nowrap}
+#hello{color:var(--soft)}#hello h2{color:var(--ink);font-size:22px;margin:0 0 8px;font-weight:650}
+#hello ul{list-style:none;padding:0;display:grid;gap:8px;margin:16px 0 0}
+#hello button{text-align:left;width:100%;background:var(--panel)}
+footer{border-top:1px solid var(--line);background:var(--panel)}
+footer .w{padding-top:12px;padding-bottom:14px}
+#chip{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft);margin-bottom:8px}
+#chip[hidden]{display:none}
+#chip img{height:36px;border-radius:6px}
+#chip button{font-size:14px;padding:3px 10px}
+dialog{width:min(1000px,94vw);height:86vh;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);padding:18px 20px}
+dialog::backdrop{background:rgb(0 0 0/.5)}
+.gh{display:flex;justify-content:space-between;align-items:center}.gh h2{font-size:18px;margin:0}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;align-items:start}#grid img{width:100%;max-height:none}
+form{display:flex;gap:10px;align-items:end}
+textarea{flex:1;font:inherit;font-size:17px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px 14px;resize:none;max-height:200px}
+#better,#spell{padding:11px 16px;white-space:nowrap}
+#tip{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft);margin:0 0 8px}#tip[hidden]{display:none}#tip button{font-size:14px;padding:3px 10px}
+@media (max-width:760px){form{flex-wrap:wrap}textarea{flex:1 0 100%}#better,#spell,#go{flex:1;padding-left:8px;padding-right:8px}header .w{flex-wrap:wrap}}
+#go{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:650;padding:11px 22px}
+#view{width:100vw;height:100vh;max-width:none;max-height:none;border:0;border-radius:0;padding:0;background:#0c100e;overflow:auto}
+#view[open]{display:grid}#view img{margin:auto;max-width:100vw;max-height:100vh;cursor:zoom-in}#view.big img{max-width:none;max-height:none;cursor:zoom-out}
+#view button{position:fixed;top:14px;right:22px;background:#1b221e;color:#e8eeea;border-color:#334039}
+#adv form{display:block}#adv h3{font-size:16px;margin:22px 0 0}#adv .info{margin:2px 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.gap{flex:1}
+#adv input:not([type=checkbox]),#adv select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px 20px;align-items:start}
+.field label{font-weight:600;font-size:15px}.field input:not([type=checkbox]),.field select{width:100%;margin-top:4px}.field small{display:block;color:var(--soft);font-size:14px;line-height:1.4;margin-top:4px}
+.field input[type=checkbox]{width:17px;height:17px;margin:0 8px 0 0;vertical-align:-3px;accent-color:var(--accent)}.field.own label::after{content:" (changed)";font-weight:400;color:var(--accent)}
+.row.end{position:sticky;bottom:-18px;background:var(--bg);border-top:1px solid var(--line);margin:22px -20px -18px;padding:12px 20px}.row.end .info{margin:0}
+#apply{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:650}
+.app h1{display:none}
+.app body{animation:appear .45s ease-out both}@keyframes appear{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.app body{animation:none}}
+</style>
+</head>
+<body>
+<header><div class="w"><h1>Slippers</h1><span id="ready" role="status">Connecting…</span>
+  <button id="past" type="button">Past pictures</button><button id="folder" type="button">Saved folder</button><button id="tune" type="button">Advanced</button><button id="clear" type="button">New chat</button><button id="quit" type="button">Quit</button></div></header>
+<div id="gpu"><div class="w"><div id="stats"></div><label><input type="checkbox" id="hide">Hide GPU stats</label></div></div>
+<main id="main"><div class="w" id="log" aria-live="polite"></div></main>
+<footer><div class="w">
+  <div id="chip" hidden><img alt=""><span>Changes apply to this picture</span><button type="button" id="drop">Start fresh instead</button></div>
+  <p id="tip" role="status" hidden><span></span><button type="button" id="undo">Undo</button></p>
+  <form id="form"><textarea id="text" rows="1" aria-label="What would you like to see?" placeholder="Give me a 1:1 4K image of…" autofocus></textarea><button id="spell" type="button" title="Corrects misspelled words with an offline dictionary. Nothing else changes." disabled>Fix spelling</button><button id="better" type="button" title="Adds setting, lighting and viewpoint. You see the new wording before anything is made." disabled>Improve</button><button id="go" type="submit" disabled>Create</button></form>
+</div></footer>
+<dialog id="gal"><div class="gh"><h2>Past pictures</h2><button type="button" id="shut">Close</button></div><p class="info">The newest 30 are kept here, and the oldest is deleted when a new one arrives. Save the ones you like to keep them.</p><div id="grid"></div></dialog>
+<dialog id="adv" aria-labelledby="advh"><form id="advf" method="dialog">
+  <div class="gh"><h2 id="advh">Advanced settings</h2><button type="button" id="advx">Close</button></div>
+  <p class="info" id="advpc"></p>
+  <div class="row"><label for="preset">Preset</label><select id="preset"></select><button type="button" id="pdel">Delete preset</button><span class="gap"></span><input id="pname" maxlength="40" placeholder="New preset name" aria-label="New preset name"><button type="button" id="psave">Save preset</button></div>
+  <h3>Drawing</h3><p class="info">These apply to the next picture.</p><div class="fields" id="f-draw"></div>
+  <h3>ComfyUI</h3><p class="info">These need ComfyUI to restart, which takes about 15 seconds.</p><div class="fields" id="f-start"></div>
+  <div class="row end"><span class="info" id="advsay" role="status"></span><span class="gap"></span><button type="button" id="setup" hidden>Run setup again</button><button type="submit" id="apply">Apply</button></div>
+</form></dialog>
+<dialog id="view" aria-label="Full-size picture"><img alt="Generated picture, full size"><button type="button">Close</button></dialog>
+<script>
+const inApp=!!window.chrome?.webview;if(inApp)document.documentElement.classList.add("app");
+const $=id=>document.getElementById(id),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+let turns=JSON.parse(localStorage.turns||"[]"),target=localStorage.target||"",ready=false,timer,sending=false,improving=false,better=null,spelt=null,closed=false;
+const FUNNY=[
+ "Cartoon of a tech CEO in a Hawaiian shirt racing a moped past palm trees",
+ "A raccoon in a tiny suit running a very serious board meeting",
+ "Give me 2 images of a goose as a medieval king, dramatic oil painting",
+ "A T. rex trying to change a light bulb, storybook style",
+ "Desktop wallpaper of astronauts stuck in rush-hour traffic on the moon",
+ "A 1:1 image of a grumpy cat working the help desk, coffee everywhere",
+ "Give me 3 images of a potato giving a motivational speech to other potatoes",
+ "A knight in full armor waiting in line at a coffee shop, movie still",
+ "Vintage travel poster for a vacation at the bottom of a swimming pool",
+ "A toaster and a blender getting married, wedding photo",
+ "Phone wallpaper of a pigeon wearing sunglasses on a skateboard",
+ "A squirrel guarding a bank vault full of acorns, heist movie lighting"
+];
+const EXAMPLES=[
+ "Give me a 1:1 image of a red fox in fresh snow, soft morning light",
+ "Give me 4 flyer-size illustrations of a brick mill city skyline in green and white, empty sky for text",
+ "Desktop wallpaper of a misty fantasy valley with a ruined tower",
+ "Phone wallpaper of a glowing jellyfish in deep blue water",
+ "Give me 3 images of a cozy reading nook on a rainy evening",
+ "A 16:9 4K image of a lighthouse on a rocky cliff at dusk",
+ "Give me 2 square images of a small robot watering a plant, flat illustration",
+ "Vintage travel poster of a New England harbor in autumn",
+ "A bowl of ramen on a wooden table, steam rising, close-up food photo",
+ "Desktop wallpaper of a neon city street in the rain, seen from above",
+ "Watercolor of a sailboat on a calm lake at sunrise",
+ "Give me 4 images of a friendly dragon reading a book, storybook style",
+ "A 3:2 photo of a workbench covered in electronics and hand tools, warm lamp light",
+ "Phone wallpaper of tall pine trees under the northern lights",
+ "A knight resting by a campfire in a snowy forest, oil painting",
+ "Give me 2 flyer-size backgrounds with soft green shapes, empty space in the middle for text",
+ "A tiny island village inside a glass bottle, soft studio light",
+ "Give me a 1:1 image of a paper-craft mountain landscape in blue and orange",
+ "A 16:9 image of a steam train crossing a stone bridge in autumn",
+ "Isometric illustration of a busy maker space with 3D printers and desks",
+ "Give me 3 square images of a simple geometric owl logo in dark green",
+ "An old greenhouse full of tropical plants, sun coming through the glass roof"
+];
+const some=(from,n)=>{const a=[...from];return Array.from({length:n},()=>a.splice(Math.floor(Math.random()*a.length),1)[0])};
+const pick=()=>some([...some(EXAMPLES,2),...some(FUNNY,1)],3);  // two useful, one funny, in any order
+let shown=pick();
+async function call(path,body){
+  const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Something went wrong.");return d}
+function save(){turns=turns.slice(-40);localStorage.turns=JSON.stringify(turns);localStorage.target=target}
+const open=t=>t.jobs.filter(j=>j.state==="waiting"||j.state==="drawing");
+function info(t){
+  if(t.error)return t.error;
+  const o=open(t),n=t.jobs.filter(j=>j.state==="done").length,notes=(t.notes||[]).join(" ");
+  if(o.length){const s=Math.round((Date.now()-t.at)/1000);return `${t.summary}. ${t.jobs.length>1?`${n} of ${t.jobs.length} done, `:""}${s} seconds so far.`}
+  const bad=t.jobs.find(j=>j.state==="failed");
+  if(bad)return "That didn't work: "+(bad.error||"unknown error");
+  if(n<t.jobs.length)return `Stopped. ${n} finished.`;
+  return `${t.summary}. ${notes}`.trim()}
+const url=(k,n)=>"/"+k+"/"+n.split("/").map(encodeURIComponent).join("/");
+function span(s){s=Math.max(1,Math.round(s));const m=Math.floor(s/60),r=s%60,u=(n,w)=>`${n} ${w}${n===1?"":"s"}`;return m?u(m,"minute")+(r?" "+u(r,"second"):""):u(s,"second")}
+// In the app, full-size pictures open here. Click to switch between fitting the window and actual size.
+function view(n){const v=$("view"),i=v.querySelector("img");v.className="";i.src=url("image",n);v.showModal()}
+$("view").onclick=e=>{if(e.target.tagName!=="IMG")return $("view").close();
+  const r=e.target.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,v=$("view");
+  if(v.classList.toggle("big")){const i=e.target;v.scrollTo(x*i.offsetWidth-innerWidth/2,y*i.offsetHeight-innerHeight/2)}};
+const saved=new Map();
+function keep(n){const b=el("button",{type:"button",textContent:saved.has(n)?"Saved":"Save",title:saved.get(n)||"Keep a copy in your saved folder",disabled:saved.has(n)});
+  b.onclick=async()=>{b.disabled=true;try{const r=await call("/save",{name:n});saved.set(n,r.saved);b.textContent="Saved";b.title=r.saved;tip("Saved as "+r.saved)}
+    catch(e){b.disabled=false;b.textContent="Try again";b.title=e.message;tip(e.message)}};
+  return b}
+function pic(n,took){
+  const im=el("img",{src:url("thumb",n),alt:"Generated picture",loading:"lazy"});
+  im.onload=()=>{if(Date.now()<follow)bottom()};
+  im.onerror=()=>f.replaceChildren(el("p",{className:"info",textContent:"This picture was moved or deleted."}));
+  const b=el("button",{type:"button",textContent:n===target?"Selected":"Change this",onclick:()=>{target=n;$("gal").close();save();render();$("text").focus()}});
+  const f=el("figure",{className:n===target?"on":""},el("a",{href:url("image",n),target:"_blank",title:"Open full size",onclick:e=>{if(inApp){e.preventDefault();view(n)}}},im),
+    ...(took?[el("p",{className:"took",textContent:"Took "+span(took)})]:[]),
+    el("div",{className:"acts"},b,keep(n)));
+  return f}
+const nodes=new Map();let follow=0,by_who="",told="";
+function render(){
+  const log=$("log");
+  if(!turns.length){if(!$("hello")){nodes.clear();log.replaceChildren(el("div",{id:"hello"},el("h2",{textContent:"What would you like to see?"}),
+    el("div",{textContent:"Say it in your own words, with the shape, size or number if you like. Then ask for changes, like “make it night” or “make it 4K”."}),
+    el("ul",{},...shown.map(x=>el("li",{},el("button",{type:"button",textContent:x,onclick:()=>{$("text").value=x;better=spelt=null;tip("");grow();buttons();$("text").focus()}}))))))}}
+  else{
+    $("hello")?.remove();
+    for(const [k,v] of nodes) if(!turns.some(t=>t.at===k)){v.box.remove();nodes.delete(k)}
+    for(const t of turns){
+      let v=nodes.get(t.at);
+      if(!v){v={info:el("p",{className:"info"}),pics:el("div",{className:"pics"}),stop:el("button",{type:"button",textContent:"Stop",onclick:()=>call("/stop",{}).then(tick,()=>{})})};
+        v.box=el("section",{},el("p",{className:"me",textContent:t.text}),v.info,v.pics,v.stop);log.append(v.box);nodes.set(t.at,v)}
+      v.info.textContent=info(t);v.info.classList.toggle("bad",!!t.error||t.jobs.some(j=>j.state==="failed"));v.stop.hidden=!open(t).length;
+      const files=t.jobs.flatMap(j=>j.files||[]),key=files.map(n=>n+(n===target)).join();
+      if(v.key!==key){v.key=key;v.pics.classList.toggle("many",t.jobs.length>1);v.pics.replaceChildren(...t.jobs.flatMap(j=>(j.files||[]).map(n=>pic(n,j.took))))}
+    }}
+  $("chip").hidden=!target;if(target){const i=$("chip").querySelector("img"),s=url("thumb",target);if(!i.src.endsWith(s))i.src=s;i.onerror=()=>{target="";save();render()}}
+  $("text").placeholder=target?"Make it… or describe a new picture":"Give me a 1:1 4K image of…";
+  buttons()}
+function buttons(){$("go").disabled=!ready||sending||improving;$("better").disabled=!ready||sending||improving||!$("text").value.trim();$("spell").disabled=closed||sending||improving||!$("text").value.trim();$("better").textContent=improving?"Improving…":"Improve"}
+function tip(s,undo){$("tip").hidden=!s;$("tip").querySelector("span").textContent=s||"";$("undo").hidden=!undo}
+const bottom=()=>requestAnimationFrame(()=>$("main").scrollTo({top:$("main").scrollHeight,behavior:"smooth"}));
+async function tick(){
+  clearTimeout(timer);if(closed)return;
+  try{
+    const s=await call("/state"),by=new Map(s.jobs.map(j=>[j.id,j]));ready=s.ready;$("ready").textContent=ready?"Ready"+by_who:s.problem||"Starting up, about 15 seconds…";if(s.notice&&s.notice!==told){told=s.notice;tip(told)}
+    let fresh=false;
+    if(ready)for(const t of turns)for(const j of open(t)){const n=by.get(j.id);if(!n){j.state="stopped";continue}
+      if(n.state==="done"&&n.files.length){target=n.files[0];fresh=true}
+      Object.assign(j,n)}
+    if(fresh)follow=Date.now()+5000;save();render();if(fresh)bottom();
+  }catch(e){if(closed)return;ready=false;$("ready").textContent="Not running. Close Slippers and open it again.";buttons()}
+  timer=setTimeout(tick,turns.some(t=>open(t).length)||!ready?1200:5000)}
+function grow(){const t=$("text");t.style.height="auto";t.style.height=t.scrollHeight+2+"px"}
+$("text").oninput=()=>{grow();if(!$("text").value.trim()){better=spelt=null;tip("")}buttons()};
+$("text").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("form").requestSubmit()}};
+$("form").onsubmit=async e=>{
+  e.preventDefault();const text=$("text").value.trim();if(!text||!ready||sending||improving)return;
+  sending=true;const t={at:Date.now(),text,jobs:[],summary:"Working it out"};
+  try{const r=await call("/ask",{text,source:target,settings:better?.settings});better=spelt=null;tip("");Object.assign(t,{summary:r.summary,notes:r.notes,jobs:r.ids.map(id=>({id,state:"waiting",files:[]}))});$("text").value="";grow()}
+  catch(err){t.error=err.message}
+  sending=false;turns.push(t);save();render();bottom();tick()};
+$("better").onclick=async()=>{
+  const was=$("text").value.trim();if(!was||improving)return;
+  const first=better?better.original:was;improving=true;$("text").readOnly=true;buttons();
+  tip(turns.some(t=>open(t).length)?"Improving your wording once the current picture is done…":"Improving your wording…");
+  try{const r=await call("/improve",{text:first,source:target});
+    if(r.changed){better={settings:r.settings,original:first};spelt=null;$("text").value=r.text;grow()}
+    tip(r.note,r.changed||!!better)}
+  catch(e){tip(e.message,!!better)}
+  improving=false;$("text").readOnly=false;buttons();$("text").focus()};
+$("spell").onclick=async()=>{
+  const was=$("text").value;if(!was.trim()||improving)return;
+  try{const r=await call("/spelling",{text:was});if($("text").value!==was)return;
+    if(r.changed){spelt={text:was,better};$("text").value=r.text;grow()}
+    tip(r.note,r.changed||!!better)}
+  catch(e){tip(e.message,!!better)}
+  buttons();$("text").focus()};
+$("undo").onclick=()=>{if(spelt){$("text").value=spelt.text;better=spelt.better;spelt=null;tip(better?"Spelling put back.":"",!!better);grow();buttons();$("text").focus();return}
+  if(better)$("text").value=better.original;better=null;tip("");grow();buttons();$("text").focus()};
+$("quit").onclick=async()=>{
+  if(inApp){chrome.webview.postMessage("quit");return}  // the app asks, shows the closing screen and shuts everything down
+  if(turns.some(t=>open(t).length)&&!confirm("A picture is still being made. Quit anyway?"))return;
+  try{const r=await call("/quit",{});closed=true;clearTimeout(timer);
+    document.body.replaceChildren(el("div",{className:"w",style:"padding-top:60px"},el("h1",{textContent:"Slippers is closed"}),
+      el("p",{textContent:"You can close this tab. To use it again, open Slippers."+(r.comfy_stays?" ComfyUI was already open, so it's still running in its own window.":"")})))}catch(e){}};
+$("drop").onclick=()=>{target="";save();render();$("text").focus()};
+$("clear").onclick=()=>{turns=[];shown=pick();$("hello")?.remove();target="";save();render();$("text").focus()};
+$("past").onclick=async()=>{try{const g=await call("/gallery");$("grid").replaceChildren(...(g.images.length?g.images.map(n=>pic(n)):[el("p",{className:"info",textContent:"No pictures yet."})]));$("gal").showModal()}catch(e){}};
+$("shut").onclick=()=>$("gal").close();
+$("folder").onclick=()=>call("/open-folder",{}).catch(()=>{});
+// Advanced settings. The list of fields comes from the server, so tuning.py is the only place they're described.
+let adv=null;
+const field=f=>$("t-"+f.id);
+function reading(){return Object.fromEntries(adv.fields.map(f=>[f.id,f.kind==="bool"?field(f).checked:field(f).value]))}
+const same=(a,b)=>adv.fields.every(f=>String(a[f.id]??"")===String(b[f.id]??""));
+function fill(v){for(const f of adv.fields){const i=field(f);if(f.kind==="bool")i.checked=v[f.id];else i.value=v[f.id]??""}marks()}
+function marks(){const v=reading();for(const f of adv.fields)field(f).closest(".field").classList.toggle("own",String(v[f.id]??"")!==String(adv.best[f.id]??""));
+  const name=same(v,adv.best)?"*best":Object.keys(adv.presets).find(k=>same(v,adv.presets[k]))||"*own";
+  $("preset").value=name;$("pdel").disabled=name[0]==="*";
+  const start=adv.fields.some(f=>f.when==="start"&&String(v[f.id]??"")!==String(adv.now[f.id]??""))||adv.restart;
+  $("apply").textContent=start&&adv.ours?"Apply and restart ComfyUI":"Apply"}
+function draw_adv(d,keep){
+  adv=d;$("advpc").textContent=`This PC: ${d.pc}. Tuned for: ${d.tier}.`+(d.tested?"":" These settings haven’t been tested on a PC like this one.");
+  for(const when of ["draw","start"])$("f-"+when).replaceChildren(...d.fields.filter(f=>f.when===when).map(f=>{
+    const id="t-"+f.id,i=f.kind==="choice"?el("select",{id},...f.options.map(o=>el("option",{value:o[0],textContent:o[1]}))):el("input",{id,type:f.kind==="bool"?"checkbox":"text",spellcheck:false,autocomplete:"off"});
+    if(["int","float","seed"].includes(f.kind))i.inputMode="decimal";
+    i.oninput=marks;i.setAttribute("aria-describedby",id+"-h");
+    const l=el("label",{htmlFor:id,textContent:f.name});
+    return el("div",{className:"field"},...(f.kind==="bool"?[i,l]:[l,i]),el("small",{id:id+"-h",textContent:f.help}))}));
+  $("preset").replaceChildren(el("option",{value:"*best",textContent:"Picked for this PC"}),...Object.keys(d.presets).sort().map(k=>el("option",{value:k,textContent:k})),el("option",{value:"*own",textContent:"Your changes",hidden:true}));
+  fill(keep||d.now)}
+const advsay=(s,bad)=>{$("advsay").textContent=s;$("advsay").classList.toggle("bad",!!bad)};
+$("tune").onclick=async()=>{try{draw_adv(await call("/tuning"));advsay("");$("setup").hidden=!inApp;$("adv").showModal()}catch(e){tip(e.message)}};
+$("advx").onclick=()=>$("adv").close();
+$("preset").onchange=()=>{const k=$("preset").value;fill(k==="*best"?adv.best:adv.presets[k]||adv.now);advsay("Press Apply to use these.")};
+$("psave").onclick=async()=>{const name=$("pname").value.trim();if(!name){advsay("Type a name for the preset first.",1);$("pname").focus();return}
+  if(adv.presets[name]&&!confirm(`Replace the preset “${name}”?`))return;
+  try{const v=reading();draw_adv(await call("/preset",{name,values:v}),v);$("pname").value="";advsay(`Saved “${name}”.`)}catch(e){advsay(e.message,1)}};
+$("pname").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("psave").click()}};
+$("pdel").onclick=async()=>{const name=$("preset").value;if(name[0]==="*"||!confirm(`Delete the preset “${name}”?`))return;
+  try{const v=reading();draw_adv(await call("/preset",{name,delete:true}),v);advsay(`Deleted “${name}”.`)}catch(e){advsay(e.message,1)}};
+$("advf").onsubmit=async e=>{e.preventDefault();const k=$("preset").value;
+  try{const d=await call("/tuning",{values:reading(),name:k[0]==="*"?null:k});draw_adv(d);
+    if(d.restart){await call("/restart",{});ready=false;$("adv").close();tip("Restarting ComfyUI with your settings…");buttons();setTimeout(tick,1500);
+      const wait=setInterval(()=>{if(ready){clearInterval(wait);if($("tip").textContent.startsWith("Restarting"))tip("Your settings are on.")}},500)}
+    else advsay("Applied. The next picture uses these.")}
+  catch(err){advsay(err.message,1)}};
+$("setup").onclick=()=>{$("adv").close();chrome.webview.postMessage("setup")};
+let gpuTimer;
+async function gpuTick(){
+  clearTimeout(gpuTimer);const off=$("hide").checked;$("stats").hidden=off;if(off||closed)return;
+  if(!document.hidden){
+    let g=null;try{g=(await call("/gpu")).gpu}catch(e){}
+    if(closed||$("hide").checked)return;
+    const item=(name,val,pct)=>el("span",{},name,...(pct==null?[]:[el("i",{style:`--v:${Math.min(100,pct)}%`})]),el("b",{textContent:val})),out=[];
+    if(g){const gb=x=>(x/1024).toFixed(1);
+      if(g.load!=null)out.push(item("GPU",Math.round(g.load)+"%",g.load));
+      if(g.used!=null&&g.total)out.push(item("Memory",`${gb(g.used)} of ${gb(g.total)} GB`,100*g.used/g.total));
+      if(g.temp!=null)out.push(item("Temperature",Math.round(g.temp)+" °C"));
+      if(g.watts!=null)out.push(item("Power",Math.round(g.watts)+" W"))}
+    $("stats").replaceChildren(...(out.length?out:["GPU readings aren't available right now."]))}
+  clearTimeout(gpuTimer);gpuTimer=setTimeout(gpuTick,2000)}
+$("hide").onchange=()=>{call("/settings",{hide_gpu:$("hide").checked}).catch(()=>{});gpuTick()};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)gpuTick()});
+render();bottom();tick();call("/settings").then(s=>{$("hide").checked=s.hide_gpu;by_who=". Improve uses "+s.improve_with+"."},()=>{}).then(gpuTick);
+</script>
+</body>
+</html>

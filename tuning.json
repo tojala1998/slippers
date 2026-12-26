@@ -1,0 +1,13 @@
+{
+ "about": "Settings picked for a PC, by graphics memory in GB. The first row that fits is used. Read by both setup and the server.",
+ "tiers": [
+  {"id": "24", "name": "24 GB or more", "min_vram": 22, "settings": {"memory": "highvram"}},
+  {"id": "16", "name": "14 to 22 GB", "min_vram": 14, "tested": true, "settings": {}},
+  {"id": "12", "name": "10 to 14 GB", "min_vram": 10, "settings": {"text_model": "small"}},
+  {"id": "8", "name": "8 to 10 GB", "min_vram": 7.5, "settings": {"text_model": "small", "weights": "fp8_e4m3fn", "tile": 512}},
+  {"id": "4", "name": "Under 8 GB", "min_vram": 0.1, "settings": {"text_model": "small", "weights": "fp8_e4m3fn", "tile": 256, "megapixels": 0.5}},
+  {"id": "0", "name": "No NVIDIA card (very slow)", "min_vram": 0, "settings": {"memory": "cpu", "megapixels": 0.25, "steps": 12}}
+ ],
+ "low_vram": 10,
+ "low_ram": {"below": 15, "settings": {"cache": "none"}}
+}
