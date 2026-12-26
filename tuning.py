@@ -12,6 +12,9 @@ TEXT_MODELS = {"full": "qwen_3_4b.safetensors", "small": "qwen_3_4b_fp4_flux2.sa
 pick = lambda *pairs: [list(p) for p in pairs]
 # "start" settings are given to ComfyUI when it starts, so changing one means restarting it. "draw" settings apply to the next picture.
 FIELDS = [
+    dict(id="lora", when="style", name="Style file", kind="choice", normal="", options=pick(("", "None")), help="A LoRA made for FLUX.2 klein base 4B, such as one trained in AI Toolkit."),
+    dict(id="lora_strength", when="style", name="Strength", kind="float", low=0, high=2, step=0.05, normal=1.0, help="1 is as trained. Lower it if every picture looks the same."),
+    dict(id="lora_word", when="style", name="Trigger word", kind="text", normal="", help="The word the style was trained with. It's added to your request for you."),
     dict(id="steps", when="draw", name="Steps", kind="int", low=1, high=100, normal=20, help="More steps take longer and can add detail."),
     dict(id="guidance", when="draw", name="Guidance", kind="float", low=0, high=20, normal=5.0, help="How strictly the picture follows your words. Too high looks harsh."),
     dict(id="sampler", when="draw", name="Sampler", kind="choice", normal="euler", options=pick(("euler", "euler")), help="The method used to turn noise into a picture."),
@@ -98,6 +101,10 @@ def check(values):
         elif kind == "choice":
             if f["id"] == "sampler":
                 if not re.fullmatch(r"\w{1,60}", str(v)):
+                    raise ValueError(f"{name} isn't one of the choices")
+            elif f["id"] == "lora":  # the file may come and go, so only its shape is checked here
+                v = str(v or "")
+                if v and (len(v) > 200 or not re.fullmatch(r'[^/:*?"<>|\x00-\x1f]+\.safetensors', v, re.I) or v.startswith("\\") or ".." in v.split("\\")):
                     raise ValueError(f"{name} isn't one of the choices")
             else:
                 v = next((o[0] for o in f["options"] if str(o[0]) == str(v)), None)

@@ -55,6 +55,8 @@ Every download is checked against its published checksum. If one is interrupted,
 
 Slippers picks ComfyUI settings to match your graphics memory and RAM. **Advanced** lets you change them: steps, guidance, sampler, seed, precision, memory mode, attention, caching and more. Save any combination as a preset and load it later. If a launch option stops ComfyUI from starting, Slippers goes back to the settings picked for your PC.
 
+**Trained styles:** to use a LoRA you trained for FLUX.2 klein base 4B (for example with [AI Toolkit](https://github.com/ostris/ai-toolkit)), press **Advanced > Open styles folder**, put the `.safetensors` file there and pick it. You can set its strength, and its trigger word is added to your requests for you.
+
 The rules for each size of card are in `tuning.json`. To change where Save puts copies, set `saved_folder` in `config.json`. To keep more or fewer than 30 pictures, change `KEEP` in `server.py`.
 
 ## Licence

@@ -66,6 +66,8 @@ textarea{flex:1;font:inherit;font-size:17px;color:inherit;background:var(--bg);b
 #adv input:not([type=checkbox]),#adv select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
 .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px 20px;align-items:start}
 .field label{font-weight:600;font-size:15px}.field input:not([type=checkbox]),.field select{width:100%;margin-top:4px}.field small{display:block;color:var(--soft);font-size:14px;line-height:1.4;margin-top:4px}
+.field input[type=range]{padding:0!important;border:0!important;accent-color:var(--accent)}.field output{font-weight:400;color:var(--soft);font-variant-numeric:tabular-nums}
+#adv .info button{font-size:14px;padding:3px 10px}
 .field input[type=checkbox]{width:17px;height:17px;margin:0 8px 0 0;vertical-align:-3px;accent-color:var(--accent)}.field.own label::after{content:" (changed)";font-weight:400;color:var(--accent)}
 .row.end{position:sticky;bottom:-18px;background:var(--bg);border-top:1px solid var(--line);margin:22px -20px -18px;padding:12px 20px}.row.end .info{margin:0}
 #apply{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:650}
@@ -89,6 +91,7 @@ textarea{flex:1;font:inherit;font-size:17px;color:inherit;background:var(--bg);b
   <div class="gh"><h2 id="advh">Advanced settings</h2><button type="button" id="advx">Close</button></div>
   <p class="info" id="advpc"></p>
   <div class="row"><label for="preset">Preset</label><select id="preset"></select><button type="button" id="pdel">Delete preset</button><span class="gap"></span><input id="pname" maxlength="40" placeholder="New preset name" aria-label="New preset name"><button type="button" id="psave">Save preset</button></div>
+  <h3>Trained style</h3><p class="info">Put your .safetensors file in the styles folder, then press Look again. <button type="button" id="sfold">Open styles folder</button> <button type="button" id="slook">Look again</button></p><div class="fields" id="f-style"></div>
   <h3>Drawing</h3><p class="info">These apply to the next picture.</p><div class="fields" id="f-draw"></div>
   <h3>ComfyUI</h3><p class="info">These need ComfyUI to restart, which takes about 15 seconds.</p><div class="fields" id="f-start"></div>
   <div class="row end"><span class="info" id="advsay" role="status"></span><span class="gap"></span><button type="button" id="setup" hidden>Run setup again</button><button type="submit" id="apply">Apply</button></div>
@@ -251,23 +254,27 @@ const field=f=>$("t-"+f.id);
 function reading(){return Object.fromEntries(adv.fields.map(f=>[f.id,f.kind==="bool"?field(f).checked:field(f).value]))}
 const same=(a,b)=>adv.fields.every(f=>String(a[f.id]??"")===String(b[f.id]??""));
 function fill(v){for(const f of adv.fields){const i=field(f);if(f.kind==="bool")i.checked=v[f.id];else i.value=v[f.id]??""}marks()}
-function marks(){const v=reading();for(const f of adv.fields)field(f).closest(".field").classList.toggle("own",String(v[f.id]??"")!==String(adv.best[f.id]??""));
+function marks(){const v=reading();for(const f of adv.fields)if(f.step)field(f).closest(".field").querySelector("output").textContent=" "+(+v[f.id]).toFixed(2);
+  for(const f of adv.fields)field(f).closest(".field").classList.toggle("own",String(v[f.id]??"")!==String(adv.best[f.id]??""));
   const name=same(v,adv.best)?"*best":Object.keys(adv.presets).find(k=>same(v,adv.presets[k]))||"*own";
   $("preset").value=name;$("pdel").disabled=name[0]==="*";
   const start=adv.fields.some(f=>f.when==="start"&&String(v[f.id]??"")!==String(adv.now[f.id]??""))||adv.restart;
   $("apply").textContent=start&&adv.ours?"Apply and restart ComfyUI":"Apply"}
 function draw_adv(d,keep){
   adv=d;$("advpc").textContent=`This PC: ${d.pc}. Tuned for: ${d.tier}.`+(d.tested?"":" These settings haven’t been tested on a PC like this one.");
-  for(const when of ["draw","start"])$("f-"+when).replaceChildren(...d.fields.filter(f=>f.when===when).map(f=>{
-    const id="t-"+f.id,i=f.kind==="choice"?el("select",{id},...f.options.map(o=>el("option",{value:o[0],textContent:o[1]}))):el("input",{id,type:f.kind==="bool"?"checkbox":"text",spellcheck:false,autocomplete:"off"});
+  for(const when of ["style","draw","start"])$("f-"+when).replaceChildren(...d.fields.filter(f=>f.when===when).map(f=>{
+    const id="t-"+f.id,i=f.kind==="choice"?el("select",{id},...f.options.map(o=>el("option",{value:o[0],textContent:o[1]}))):el("input",{id,type:f.kind==="bool"?"checkbox":f.step?"range":"text",spellcheck:false,autocomplete:"off"});
+    if(f.step)Object.assign(i,{min:f.low,max:f.high,step:f.step});
     if(["int","float","seed"].includes(f.kind))i.inputMode="decimal";
     i.oninput=marks;i.setAttribute("aria-describedby",id+"-h");
-    const l=el("label",{htmlFor:id,textContent:f.name});
+    const l=el("label",{htmlFor:id,textContent:f.name},...(f.step?[el("output",{htmlFor:id})]:[]));
     return el("div",{className:"field"},...(f.kind==="bool"?[i,l]:[l,i]),el("small",{id:id+"-h",textContent:f.help}))}));
   $("preset").replaceChildren(el("option",{value:"*best",textContent:"Picked for this PC"}),...Object.keys(d.presets).sort().map(k=>el("option",{value:k,textContent:k})),el("option",{value:"*own",textContent:"Your changes",hidden:true}));
   fill(keep||d.now)}
 const advsay=(s,bad)=>{$("advsay").textContent=s;$("advsay").classList.toggle("bad",!!bad)};
 $("tune").onclick=async()=>{try{draw_adv(await call("/tuning"));advsay("");$("setup").hidden=!inApp;$("adv").showModal()}catch(e){tip(e.message)}};
+$("sfold").onclick=()=>call("/open-folder",{which:"styles"}).catch(e=>advsay(e.message,1));
+$("slook").onclick=async()=>{try{const v=reading(),n=adv.fields[0].options.length,d=await call("/tuning");draw_adv(d,v);const more=d.fields[0].options.length-n;advsay(more>0?`Found ${more} more.`:d.fields[0].options.length>1?"No new style files.":"No style files there yet.")}catch(e){advsay(e.message,1)}};
 $("advx").onclick=()=>$("adv").close();
 $("preset").onchange=()=>{const k=$("preset").value;fill(k==="*best"?adv.best:adv.presets[k]||adv.now);advsay("Press Apply to use these.")};
 $("psave").onclick=async()=>{const name=$("pname").value.trim();if(!name){advsay("Type a name for the preset first.",1);$("pname").focus();return}

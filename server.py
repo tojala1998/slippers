@@ -95,11 +95,24 @@ def final_size(ratio, long):
     return int(round(w / 2)) * 2, int(round(h / 2)) * 2
 
 
+def lora_folder():
+    return os.path.join(COMFY_ROOT, "ComfyUI", "models", "loras")
+
+
+def loras():
+    """Style files, named the way ComfyUI names them: relative to its loras folder."""
+    top = lora_folder()
+    return sorted((os.path.relpath(os.path.join(d, f), top) for d, _, files in os.walk(top) for f in files if f.lower().endswith(".safetensors")), key=str.lower)
+
+
 def workflow(meta, source=None):
     """meta: kind, prompt, ratio, long, seed. source: earlier picture for change/resize."""
     n = lambda kind, **inputs: {"class_type": kind, "inputs": inputs}
     w, h = base_size(meta["ratio"])
     t = tuning.now
+    words = meta["prompt"] or ""
+    if t["lora"] and t["lora_word"] and t["lora_word"].lower() not in words.lower():
+        words = t["lora_word"] + ", " + words
     g = {}
     if source:
         g["20"] = n("LoadImage", image=f"{source} [output]")
@@ -110,7 +123,7 @@ def workflow(meta, source=None):
             "1": n("UNETLoader", unet_name="flux-2-klein-base-4b.safetensors", weight_dtype=t["weights"]),
             "2": n("CLIPLoader", clip_name=text_model(), type="flux2", device=t["text_device"]),
             "3": n("VAELoader", vae_name="flux2-vae.safetensors"),
-            "4": n("CLIPTextEncode", clip=["2", 0], text=meta["prompt"]),
+            "4": n("CLIPTextEncode", clip=["2", 0], text=words),
             "5": n("CLIPTextEncode", clip=["2", 0], text=t["avoid"]),
             "6": n("EmptyFlux2LatentImage", width=w, height=h, batch_size=1),
             "7": n("Flux2Scheduler", steps=t["steps"], width=w, height=h),
@@ -125,7 +138,13 @@ def workflow(meta, source=None):
             g["23"] = n("ReferenceLatent", conditioning=pos, latent=["22", 0])
             g["24"] = n("ReferenceLatent", conditioning=neg, latent=["22", 0])
             pos, neg = ["23", 0], ["24", 0]
-        g["8"] = n("CFGGuider", model=["1", 0], positive=pos, negative=neg, cfg=t["guidance"])
+        model = ["1", 0]
+        if t["lora"] and t["lora_strength"]:
+            if t["lora"] not in loras():
+                raise ValueError(f"the style file {t['lora']} isn't in the styles folder any more, so pick another one under Advanced")
+            g["14"] = n("LoraLoaderModelOnly", model=model, lora_name=t["lora"], strength_model=t["lora_strength"])
+            model = ["14", 0]
+        g["8"] = n("CFGGuider", model=model, positive=pos, negative=neg, cfg=t["guidance"])
         g["11"] = n("SamplerCustomAdvanced", noise=["10", 0], guider=["8", 0], sampler=["9", 0],
                     sigmas=["7", 0], latent_image=["6", 0])
         g["12"] = n("VAEDecode", samples=["11", 0], vae=["3", 0])
@@ -358,6 +377,9 @@ def tuning_info():
             BY_ID["sampler"]["options"] = [[x, x] for x in samplers]
         except (KeyError, IndexError, TypeError, OSError):
             pass
+    have = loras()
+    gone = {v["lora"] for v in [tuning.now, *tuning.presets.values()]} - {"", *have}
+    BY_ID["lora"]["options"] = [["", "None"]] + [[x, x[:-12]] for x in have] + [[x, x[:-12] + " (missing)"] for x in sorted(gone)]
     pc = f"{tuning.vram:g} GB of graphics memory, {tuning.ram:g} GB of RAM" if tuning.vram else f"no NVIDIA card found, {tuning.ram:g} GB of RAM"
     return {"fields": FIELDS, "now": tuning.now, "best": tuning.best, "presets": tuning.presets, "name": tuning.name, "pc": pc,
             "tier": tuning.row["name"], "tested": bool(tuning.row.get("tested")), "restart": comfy_child is not None and started_with != launch_args(tuning.now),
@@ -540,8 +562,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "That picture isn't there any more."})
             return self.send(200, {"saved": save_copy(d["name"])})
         if self.path == "/open-folder":
-            os.makedirs(SAVED, exist_ok=True)
-            os.startfile(SAVED)
+            folder = lora_folder() if d.get("which") == "styles" else SAVED
+            os.makedirs(folder, exist_ok=True)
+            os.startfile(folder)
             return self.send(200, {})
         self.send(404, {"error": "Not found"})
 
